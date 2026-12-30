@@ -228,8 +228,8 @@ async function loadHome() {
   try {
     HOME = (await api('/api/cards')).cards;
     $('#homeList').innerHTML = HOME.length ? `<div class="grid">${HOME.map((c, i) => `
-      <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"><span class="lk">${lockLabel(c.lock_type)}</span></div>
-      <div class="nm">${esc(c.name)}</div><div class="au">${esc(c.owner_name)}</div></div>`).join('')}</div>` : '<div class="empty">还没有卡，去「上传」发第一张</div>';
+      <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"></div>
+      <div class="nm">${esc(c.name)}</div></div>`).join('')}</div>` : '<div class="empty">还没有卡，去「上传」发第一张</div>';
   } catch (e) { if (e.message !== 'login') $('#homeList').innerHTML = '<div class="empty">加载失败，下拉刷新试试</div>'; }
 }
 function sheet(html) {
@@ -240,7 +240,6 @@ function sheet(html) {
 }
 function openCard(c) {
   sheet(`<div class="big" style="background-image:url('${esc(thumbUrl(c))}')"></div><h2>${esc(c.name)}</h2>
-    <div class="meta">${esc(c.owner_name)} · v${c.version} · ${lockLabel(c.lock_type)}解锁</div>
     ${c.intro ? `<div class="intro">${esc(c.intro)}</div>` : ''}
     <div class="center"><button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button></div>
     <div class="hint" style="text-align:center">导入酒馆后打开，允许酒馆助手运行卡内脚本，按提示${c.lock_type === 'password' ? '输入作者给的密码' : '验证尾巴镇身份组'}</div>`);
@@ -426,7 +425,7 @@ async function doUpload() {
     const shellData = {
       name: full.name || '', description: LOCK_TEXT, personality: '', scenario: '', first_mes: LOCK_TEXT, mes_example: '',
       creator_notes: full.creator_notes || '', system_prompt: '', post_history_instructions: '', alternate_greetings: [],
-      tags: Array.isArray(full.tags) ? full.tags : [], creator: full.creator || ME.name || '', character_version: full.character_version || String(version),
+      tags: Array.isArray(full.tags) ? full.tags : [], creator: full.creator || '', character_version: full.character_version || String(version),
       extensions: {
         dc_lock: { card_id: id, version, server: API, guild_id: GUILD_ID, guild_name: GUILD_NAME, name: full.name || '', shell: true, lock_type: LOCK_TYPE },
         tavern_helper: { scripts: [lockScript], variables: {} },
