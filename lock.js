@@ -12,6 +12,8 @@
   const POLL_MS = 2000;
   const WAIT_MAX_MS = 10 * 60 * 1000;
   W.__dcclPrompted = W.__dcclPrompted || {};
+  // 脚本版本：服务器上有更新的版本时，打开卡就自动换成新脚本运行（旧卡也能用上新功能）
+  const LOCK_VER = 2;
 
   // ───────── 酒馆接口 ─────────
   const post = (url, body) => fetch(url, { method: 'POST', headers: ST().getRequestHeaders(), body: JSON.stringify(body) });
@@ -352,7 +354,9 @@
     const lock = validLock(full.data.extensions && full.data.extensions.dc_lock);
     if (!lock) return null;
     const scripts = (((full.data.extensions || {}).tavern_helper || {}).scripts) || [];
-    const self = scripts.find(s => s && s.dc_card_lock) || scripts.find(s => s && /DC 卡锁/.test(s.name || ''));
+    let self = scripts.find(s => s && s.dc_card_lock) || scripts.find(s => s && /DC 卡锁/.test(s.name || ''));
+    // 运行的是自动更新来的新脚本时，写回卡里的也用新脚本
+    if (self && W.__dcclLatestSrc && W.__dcclLatestVer > 0) self = { ...self, content: W.__dcclLatestSrc };
     return { id: c.characterId, avatar: ch.avatar, name: full.name || ch.name, lock, self };
   }
 
@@ -527,12 +531,32 @@
     }
     return [...out].slice(0, 4);
   }
+  async function selfUpdate(server) {
+    if ((W.__dcclLatestVer || 0) > LOCK_VER && W.__dcclLatestSrc) { try { (0, eval)(W.__dcclLatestSrc); return true; } catch { return false; } }
+    if (W.__dcclUpdTried === LOCK_VER) return false;
+    W.__dcclUpdTried = LOCK_VER;
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch(`${server}/lock.js`, { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(t);
+      if (!r.ok) return false;
+      const src = await r.text();
+      const m = src.match(/const LOCK_VER = (\d+);/);
+      const v = m ? Number(m[1]) : 0;
+      if (!(v > LOCK_VER) || !src.includes('DC 卡锁')) return false;
+      W.__dcclLatestSrc = src; W.__dcclLatestVer = v;
+      (0, eval)(src);
+      return true;
+    } catch { return false; }
+  }
+
   // ───────── 入口 ─────────
   async function main() {
     if (W.__dcclBusy) return;
     let card; try { card = await currentCard(); } catch { return; }
     if (!card) return;
     const { lock } = card;
+    if (await selfUpdate(lock.server)) return;
     CUR = { avatar: card.avatar || '', name: card.name || lock.name || '', guild: Array.isArray(lock.guilds) && lock.guilds.length ? lock.guilds.map(g => g.name).join('」或「') : (lock.guild_name || '') };
 
     if (lock.shell === false) {
@@ -578,7 +602,7 @@
         if (Number.isInteger(meta.version) && meta.version > (lock.unlocked_version || 0)) {
           modal({
             title: '这张卡有新版本',
-            body: `你的是 v${lock.unlocked_version}，最新是 v${meta.version}\n更新要再${isPw(card) ? '输一次密码' : '验证一次'}，旧版会先备份`,
+            body: `你的是 v${lock.unlocked_version}，最新是 v${meta.version}${meta.notes ? `\n\n更新说明：${meta.notes}` : ''}\n\n更新要再${isPw(card) ? '输一次密码' : '验证一次'}，旧版会先备份`,
             buttons: [{ text: '更新', primary: true, onClick: () => beginUnlock(card, true) }, { text: '以后再说', close: true }],
           });
         }
