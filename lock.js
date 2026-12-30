@@ -446,7 +446,7 @@
     if (isUpdate) await backup(card.avatar, lock.card_id, lock.unlocked_version || 0);
     const self = card.self ? JSON.parse(JSON.stringify(card.self)) : null;
     if (!self) throw new Error('找不到验证脚本本身');
-    const w = await writeUnlocked(card.avatar, payload, { card_id: lock.card_id, server: lock.server, name: lock.name, guild_id: lock.guild_id, guild_name: lock.guild_name || '', lock_type: lock.lock_type || 'role' }, self);
+    const w = await writeUnlocked(card.avatar, payload, { card_id: lock.card_id, server: lock.server, name: lock.name, guild_id: lock.guild_id, guild_name: lock.guild_name || '', guilds: lock.guilds || null, lock_type: lock.lock_type || 'role' }, self);
     await bindExtraWorlds(card.avatar, w.extra);
     remember(lock.card_id, card.avatar);
     W.__dcclPrompted[lock.card_id] = true;
@@ -465,7 +465,7 @@
   function showFail(card, reason, isUpdate) {
     const [title, body] = REASON[reason] || REASON.error;
     const buttons = [];
-    if (reason === 'pending' || reason === 'no_role') buttons.push({ text: '打开社区', primary: true, href: `https://discord.com/channels/${card.lock.guild_id}` });
+    if (reason === 'pending' || reason === 'no_role') buttons.push({ text: '打开社区', primary: true, href: `https://discord.com/channels/${(card.lock.guilds && card.lock.guilds[0] && card.lock.guilds[0].id) || card.lock.guild_id}` });
     buttons.push({ text: '重新验证', primary: reason !== 'pending' && reason !== 'no_role', alt: reason === 'pending' || reason === 'no_role', onClick: () => startVerify(card, isUpdate) });
     buttons.push({ text: '关闭', close: true });
     modal({ title, body, tone: 'err', buttons });
@@ -477,7 +477,7 @@
     let card; try { card = await currentCard(); } catch { return; }
     if (!card) return;
     const { lock } = card;
-    CUR = { avatar: card.avatar || '', name: card.name || lock.name || '', guild: lock.guild_name || '' };
+    CUR = { avatar: card.avatar || '', name: card.name || lock.name || '', guild: Array.isArray(lock.guilds) && lock.guilds.length ? lock.guilds.map(g => g.name).join('」或「') : (lock.guild_name || '') };
 
     if (lock.shell === false) {
       const mine = await bindHash(lock.card_id);
@@ -531,10 +531,11 @@
     }
 
     if (isPw(card)) return askPassword(card, false);
+    const multi = card.lock.lock_type === 'multi';
     modal({
       title: lockTitle(card),
-      body: `只有${CUR.guild || '社区'}的成员可以解锁，验证一次就行`,
-      buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, { text: '暂不解锁', close: true }],
+      body: multi ? `${G()}任一社区的成员都可以解锁\n也可以输入作者给的密码` : `只有${G()}的成员可以解锁，验证一次就行`,
+      buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, ...(multi ? [{ text: '输入密码', alt: true, onClick: () => askPassword(card, false) }] : []), { text: '暂不解锁', close: true }],
     });
   }
 
