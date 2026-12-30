@@ -182,6 +182,7 @@ const LOGIN_MSG = {
   error: ['Discord 暂时没有响应', '稍后再试一次'],
 };
 function showGate() {
+  const wc = new URLSearchParams(location.search).get('card'); if (wc) localStorage.setItem('wb_card', wc);
   $('#app').classList.add('hide'); $('#gate').classList.remove('hide');
   const q = new URLSearchParams(location.search).get('login');
   if (q && LOGIN_MSG[q]) {
@@ -204,8 +205,16 @@ async function boot() {
   if (location.search) history.replaceState(null, '', location.pathname);
   $('#gate').classList.add('hide'); $('#app').classList.remove('hide');
   $('#meNm').textContent = ME.name || 'Discord 用户';
+  const want = new URLSearchParams(location.search).get('card') || localStorage.getItem('wb_card');
+  localStorage.removeItem('wb_card');
   if (ME.avatar) $('#meAv').style.backgroundImage = `url('${ME.avatar}')`; else $('#meAv').textContent = (ME.name || '尾').trim().slice(0, 1).toUpperCase();
   go('home');
+  if (want) openById(want);
+}
+async function openById(id) {
+  for (let i = 0; i < 20 && !HOME.length; i++) await new Promise(r => setTimeout(r, 200));
+  const c = HOME.find(x => x.id === id);
+  if (c) openCard(c); else toast('这张卡不在了');
 }
 
 // ───────── 底栏 ─────────
@@ -241,8 +250,10 @@ function sheet(html) {
 function openCard(c) {
   sheet(`<div class="big" style="background-image:url('${esc(thumbUrl(c))}')"></div><h2>${esc(c.name)}</h2>
     ${c.intro ? `<div class="intro">${esc(c.intro)}</div>` : ''}
-    <div class="center"><button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button></div>
-    <div class="hint" style="text-align:center">导入酒馆后打开，允许酒馆助手运行卡内脚本，按提示${c.lock_type === 'password' ? '输入作者给的密码' : '验证尾巴镇身份组'}</div>`);
+    <div class="center"><button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡（酒馆用）</button>
+    ${c.lock_type === 'password' ? '<input class="inp" id="ulPw" type="password" placeholder="输入作者给的密码" style="width:220px;margin-top:14px;text-align:center" autocomplete="off">' : ''}
+    <button class="pill ghost" onclick="dlUnlocked('${esc(c.id)}','${esc(c.name)}','${c.lock_type}',this)">解锁并下载（小手机用）</button></div>
+    <div class="hint" style="text-align:center">酒馆：导入带锁卡，允许酒馆助手运行卡内脚本，按提示解锁<br>小手机：直接导入解锁版。解锁版带有你账号的隐形水印，请勿外传</div>`);
 }
 
 // ───────── 我的卡 ─────────
@@ -418,8 +429,8 @@ async function doUpload() {
     await api('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     // 2. 本地生成壳卡
     const LOCK_TEXT = LOCK_TYPE === 'password'
-      ? '这张卡需要输入作者给的密码后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示输入密码。'
-      : '这张卡需要验证「尾巴镇」身份组后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示验证。';
+      ? `这张卡需要输入作者给的密码后才能使用。\n酒馆：打开这张卡时允许酒馆助手运行卡内脚本，按提示输入密码。\n小手机：打开卡锁验证后下载解锁版 ${location.origin}${location.pathname}?card=${id}`
+      : `这张卡需要验证「尾巴镇」身份组后才能使用。\n酒馆：打开这张卡时允许酒馆助手运行卡内脚本，按提示验证。\n小手机：打开卡锁验证后下载解锁版 ${location.origin}${location.pathname}?card=${id}`;
     const lockScript = { type: 'script', enabled: true, name: 'DC 卡锁 · 社区验证', id: crypto.randomUUID(), content: LOCK_SRC,
       info: '这张卡的完整内容需要解锁后才会出现。只需一次。', button: { enabled: false, buttons: [] }, data: {}, export_with: { data: false, button: false }, dc_card_lock: true };
     const shellData = {
@@ -463,6 +474,41 @@ async function dlShell(id, name, btn) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
     a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}_带锁.png`; document.body.appendChild(a); a.click(); a.remove();
   } catch { toast('下载失败'); } finally { btn.disabled = false; btn.textContent = t; }
+}
+
+function toBookEntries(world, start) {
+  return Object.values(world.entries || {}).map((e, i) => ({
+    id: start + i, keys: e.key || [], secondary_keys: e.keysecondary || [], comment: e.comment || '', content: e.content || '',
+    constant: !!e.constant, selective: !!e.selective, insertion_order: e.order ?? 100, enabled: !e.disable,
+    position: e.position === 0 ? 'before_char' : 'after_char', extensions: { position: e.position ?? 1, depth: e.depth ?? 4, probability: e.probability ?? 100, useProbability: e.useProbability ?? true },
+  }));
+}
+async function dlUnlocked(id, name, lockType, btn) {
+  const pw = lockType === 'password' ? ($('#ulPw') || {}).value || '' : '';
+  if (lockType === 'password' && !pw) return toast('先输入密码');
+  btn.disabled = true; const t0 = btn.textContent; btn.textContent = '正在解锁…';
+  try {
+    const j = await api('/api/unlocked', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, password: pw }) });
+    const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { headers: auth() });
+    if (!r.ok) throw new Error('图片下载失败');
+    const png = new Uint8Array(await r.arrayBuffer());
+    const data = JSON.parse(JSON.stringify(j.data));
+    data.extensions = { ...(data.extensions || {}) }; delete data.extensions.dc_lock;
+    if (Array.isArray(j.worlds) && j.worlds.length) {
+      const book = data.character_book || { name: j.worlds[0].name, entries: [] };
+      for (const w of j.worlds) book.entries = [...(book.entries || []), ...toBookEntries(w.data, (book.entries || []).length)];
+      data.character_book = book;
+    }
+    const v2 = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data });
+    const v3 = JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data });
+    const out = writePngCard(png, v2, v3);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'image/png' }));
+    a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}.png`; document.body.appendChild(a); a.click(); a.remove();
+    toast('已下载，导入小手机就能用');
+  } catch (e) {
+    const m = { wrong_password: '密码不对', too_many: '试太多次了，10 分钟后再来', not_found: '这张卡不在了' };
+    if (e.message !== 'login') toast(m[e.message] || e.message || '失败了', 3000);
+  } finally { btn.disabled = false; btn.textContent = t0; }
 }
 
 // ───────── 溯源 ─────────
