@@ -174,7 +174,7 @@ textarea.inp{min-height:70px;resize:vertical}
 
 <script>
 const $ = s => document.querySelector(s);
-const API = 'https://weiba-card-api.onrender.com';
+const API = 'https://weiba-card-api-singapore.onrender.com';
 let TOKEN = localStorage.getItem('wb_t') || '';
 const auth = () => TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {};
 function logout() { localStorage.removeItem('wb_t'); TOKEN = ''; location.replace(location.pathname); }
