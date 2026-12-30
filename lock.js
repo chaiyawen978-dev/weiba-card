@@ -13,7 +13,7 @@
   const WAIT_MAX_MS = 10 * 60 * 1000;
   W.__dcclPrompted = W.__dcclPrompted || {};
   // 脚本版本：服务器上有更新的版本时，打开卡就自动换成新脚本运行（旧卡也能用上新功能）
-  const LOCK_VER = 3;
+  const LOCK_VER = 4;
 
   // ───────── 酒馆接口 ─────────
   const post = (url, body) => fetch(url, { method: 'POST', headers: ST().getRequestHeaders(), body: JSON.stringify(body) });
@@ -438,6 +438,7 @@
     get no_role() { return ['还差一步', `你在${G()}里了，但还没有需要的身份组\n拿到后再点一次「重新验证」`]; },
     denied: ['已取消', '你取消了 Discord 授权。'],
     blocked: ['无法解锁', '作者已停止向你提供这张卡。'],
+    not_published: ['还没发布', '这张卡还没到作者设定的发布时间，到时间再来解锁。'],
     error: ['Discord 暂时没有响应', '请稍后再试。'],
     expired: ['这次验证已失效', '请重新验证。'],
     timeout: ['等待超时', '没有收到验证结果，请重新验证。'],
@@ -498,7 +499,7 @@
   async function claim(server, nonce, ticket, cardId) {
     const r = await fetch(`${server}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce, ticket, card: cardId }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) throw new Error(j.error === 'already_claimed' ? '这次验证已经领取过了' : j.error === 'blocked' ? '作者已停止向你提供这张卡' : '领取内容失败');
+    if (!r.ok || !j.ok) throw new Error(j.error === 'already_claimed' ? '这次验证已经领取过了' : j.error === 'blocked' ? '作者已停止向你提供这张卡' : j.error === 'not_published' ? '这张卡还没到发布时间' : '领取内容失败');
     if (j.card_id !== cardId || !j.data) throw new Error('领取到的内容不对');
     return j;
   }
@@ -584,7 +585,7 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) {
         W.__dcclBusy = false;
-        return askPassword(card, isUpdate, j.error === 'wrong_password' ? '密码不对，再试一次' : j.error === 'too_many' ? '试太多次了，10 分钟后再来' : '暂时连不上，稍后再试');
+        return askPassword(card, isUpdate, j.error === 'wrong_password' ? '密码不对，再试一次' : j.error === 'too_many' ? '试太多次了，10 分钟后再来' : j.error === 'not_published' ? '这张卡还没到发布时间' : '暂时连不上，稍后再试');
       }
       if (j.card_id !== lock.card_id || !j.data) throw new Error('领取到的内容不对');
       await applyPayload(card, j, isUpdate);
