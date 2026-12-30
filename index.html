@@ -568,7 +568,14 @@ async function dlUnlocked(id, name, hasPw, btn, needGuild) {
   const proof = sessionStorage.getItem('gv_' + id) || '';
   const c0 = HOME.find(x => x.id === id) || MINE.find(x => x.id === id) || { guilds: [] };
   if (!pw && !c0.mine && !c0.guilds.length) return toast('先输入密码');
-  if (!pw && needGuild && !proof) { location.href = `${API}/site/login?card=${encodeURIComponent(id)}`; return; }
+  if (!pw && needGuild && !proof) {
+    const gs = (c0.gids || []).map((g, i) => ({ id: g, name: (c0.guilds || [])[i] || '社区' }));
+    const goV = g => { location.href = `${API}/site/login?card=${encodeURIComponent(id)}${g ? `&g=${g}` : ''}`; };
+    if (gs.length <= 1) return goV(gs[0] && gs[0].id);
+    const m = sheet(`<h2>选择验证的社区</h2><div class="hint" style="text-align:center">任选一个你所在的社区，验证身份组就能解锁</div>${gs.map(g => `<div class="cpick" data-g="${g.id}"><span>用「${esc(g.name)}」验证</span><span></span></div>`).join('')}`);
+    m.querySelectorAll('.cpick').forEach(el => el.onclick = () => goV(el.dataset.g));
+    return;
+  }
   btn.disabled = true; const t0 = btn.textContent; btn.textContent = '正在解锁…';
   try {
     const j = await api('/api/unlocked', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, password: pw, proof }) });
