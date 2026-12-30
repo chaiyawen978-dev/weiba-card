@@ -136,16 +136,9 @@ textarea.inp{min-height:70px;resize:vertical}
       <div id="upMethods"></div>
       <div class="chips" id="upAdd">
         <span id="addComms"></span>
-        <span class="chip addc" onclick="$('#upGuildBox').classList.toggle('hide')">＋ 其他社区</span>
         <span class="chip addc" id="addPw" onclick="setPw(true)">＋ 密码</span>
       </div>
-      <div id="upGuildBox" class="hide">
-        <input class="inp" id="upGid" inputmode="numeric" placeholder="服务器 ID" style="margin-top:10px" autocomplete="off">
-        <input class="inp" id="upGname" maxlength="40" placeholder="社区名字（玩家验证时会看到）" style="margin-top:8px" autocomplete="off">
-        <input class="inp" id="upRid" inputmode="numeric" placeholder="身份组 ID（选填，不填就只看是不是成员）" style="margin-top:8px" autocomplete="off">
-        <button class="mini" style="margin-top:10px" onclick="addOther()">添加这个社区</button>
-        <div class="hint">服务器 ID：Discord 开发者模式下长按服务器图标复制</div>
-      </div>
+      <div class="hint">要用别的社区，先在首页右上角「添加社区」</div>
       <div id="upPwBox" class="hide"><input class="inp" id="upPw" type="text" placeholder="设置解锁密码（4 位以上）" style="margin-top:10px" autocomplete="off"></div>
       <div class="lab">外置世界书（选填）</div>
       <button class="mini" onclick="$('#fWorld').click()">＋ 添加世界书 JSON</button>
@@ -435,17 +428,9 @@ function renderMethods() {
 }
 function addGuild(g) { if (!GUILDS.some(x => x.id === g.id)) GUILDS.push(g); renderMethods(); }
 function setPw(v) { USE_PW = v; if (!v) $('#upPw').value = ''; renderMethods(); }
-function addOther() {
-  const g = { id: $('#upGid').value.trim(), name: $('#upGname').value.trim(), role: $('#upRid').value.replace(/\s/g, '') };
-  if (!/^\d{15,22}$/.test(g.id)) return toast('服务器 ID 不对，应该是一串数字');
-  if (!g.name) return toast('填一下社区名字');
-  if (g.role && !/^\d{15,22}(,\d{15,22})*$/.test(g.role)) return toast('身份组 ID 不对');
-  addGuild(g); if (!COMMS.some(c => c.id === g.id)) api('/api/communities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id, name: g.name }) }).then(loadComms).catch(() => {});
-  $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide');
-}
 function resetUpload() {
   UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
-  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide'); $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
+  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
 }
 function startUpdate(c) {
   resetUpload(); UP = { update: c, worlds: [] };
