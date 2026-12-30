@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>尾巴镇</title>
+<link rel="icon" href="icon.jpg">
+<link rel="apple-touch-icon" href="icon.jpg">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#fff;color:#111;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+.hide{display:none!important}
+/* 登录 */
+#gate{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+.ic{width:76px;height:76px;border-radius:22px;background:#f4f4f6 url(icon.jpg) center/cover;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.gname{margin-top:12px;font-size:14px;color:#999;letter-spacing:4px}
+.gtitle{margin-top:28px;font-size:16px;font-weight:500}
+.gsub{margin-top:8px;font-size:12.5px;color:#999;white-space:pre-line;line-height:1.7}
+.gsub.err{color:#e5484d}
+.pill{display:flex;align-items:center;justify-content:center;width:220px;height:46px;border-radius:23px;border:0;background:#5865F2;color:#fff;font-size:15px;font-weight:600;text-decoration:none;cursor:pointer;margin-top:22px}
+.pill.ghost{background:#f3f3f5;color:#333;margin-top:10px}
+.pill.dark{background:#111}
+.pill:disabled{opacity:.5}
+/* 框架 */
+#app{min-height:100%;padding:0 0 calc(64px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:calc(14px + env(safe-area-inset-top)) 18px 10px;display:flex;align-items:baseline;justify-content:space-between}
+.top h1{margin:0;font-size:22px;font-weight:700}
+.top small{color:#aaa;font-size:12px}
+.page{padding:4px 16px 24px}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid #f0f0f0;display:flex;padding-bottom:env(safe-area-inset-bottom)}
+.tab{flex:1;height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#b5b5b5;font-size:11px;cursor:pointer;border:0;background:none}
+.tab svg{width:23px;height:23px}
+.tab.on{color:#111}
+/* 卡片网格 */
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
+.cd{cursor:pointer}
+.cd .im{aspect-ratio:3/4;border-radius:14px;background:#f4f4f6 center/cover no-repeat;position:relative;overflow:hidden}
+.cd .im .lk{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.45);color:#fff;font-size:11px;padding:2px 8px;border-radius:10px}
+.cd .nm{margin-top:7px;font-size:14px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cd .au{font-size:12px;color:#aaa;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.empty{color:#bbb;text-align:center;padding:80px 0;font-size:13px}
+/* 列表 */
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #f3f3f3;cursor:pointer}
+.row .th{width:52px;height:52px;border-radius:12px;background:#f4f4f6 center/cover no-repeat;flex:none}
+.row .tx{flex:1;min-width:0}
+.row .t1{font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.row .t2{font-size:12px;color:#aaa}
+.row .ar{color:#ccc}
+/* 表单 */
+.drop{border:1.5px dashed #ddd;border-radius:16px;padding:28px 16px;text-align:center;color:#999;font-size:13px;cursor:pointer}
+.drop b{display:block;color:#111;font-size:15px;margin-bottom:4px}
+.pv{display:flex;gap:14px;align-items:center;margin:16px 0 6px}
+.pv .th{width:72px;height:96px;border-radius:12px;background:#f4f4f6 center/cover no-repeat;flex:none}
+.pv .t1{font-weight:700;font-size:17px}
+.pv .t2{font-size:12px;color:#999;line-height:1.7}
+.lab{font-size:12px;color:#999;margin:18px 0 8px}
+.inp{width:100%;border:0;background:#f4f4f6;border-radius:12px;padding:12px 14px;outline:none;font-size:15px}
+textarea.inp{min-height:70px;resize:vertical}
+.seg{display:flex;background:#f4f4f6;border-radius:12px;padding:3px}
+.seg button{flex:1;border:0;background:none;padding:9px 0;border-radius:10px;font-size:14px;color:#888;cursor:pointer}
+.seg button.on{background:#fff;color:#111;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.hint{font-size:12px;color:#aaa;margin-top:8px;line-height:1.7}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{background:#f4f4f6;border-radius:10px;padding:4px 10px;font-size:12px;color:#555}
+.chip i{font-style:normal;color:#bbb;margin-left:6px;cursor:pointer}
+.mini{border:0;background:none;color:#5865F2;font-size:13px;cursor:pointer;padding:0}
+.center{display:flex;flex-direction:column;align-items:center}
+/* 底部弹层 */
+.mask{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.28);display:flex;align-items:flex-end;justify-content:center;animation:fd .18s}
+.sheet{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:#fff;border-radius:20px 20px 0 0;padding:10px 20px calc(24px + env(safe-area-inset-bottom));animation:up .22s}
+.sheet .bar{width:36px;height:4px;border-radius:2px;background:#e5e5e5;margin:0 auto 14px}
+.sheet .big{width:150px;aspect-ratio:3/4;border-radius:16px;background:#f4f4f6 center/cover no-repeat;margin:4px auto 0}
+.sheet h2{text-align:center;margin:14px 0 2px;font-size:19px}
+.sheet .meta{text-align:center;color:#aaa;font-size:12.5px}
+.sheet .intro{margin-top:14px;font-size:14px;color:#555;white-space:pre-wrap;text-align:center}
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:10px 0;border-bottom:1px solid #f3f3f3}
+.kv span:first-child{color:#999}
+.claim{font-size:13px;padding:8px 0;border-bottom:1px solid #f5f5f5;display:flex;justify-content:space-between;gap:10px}
+.claim span:last-child{color:#aaa;flex:none}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(17,17,17,.88);color:#fff;font-size:13px;padding:9px 16px;border-radius:20px;z-index:50;max-width:84vw;text-align:center}
+.spin{width:22px;height:22px;border:2.5px solid #e6e6e6;border-top-color:#5865F2;border-radius:50%;animation:sp .8s linear infinite;margin:22px auto}
+.me{display:flex;flex-direction:column;align-items:center;padding:30px 0 10px}
+.me .av{width:76px;height:76px;border-radius:22px;background:#f4f4f6 center/cover;color:#999;font-size:30px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.me .nm{margin-top:12px;font-weight:700;font-size:17px}
+.me .sb{font-size:12px;color:#aaa;margin-top:2px}
+.item{display:flex;align-items:center;justify-content:space-between;padding:15px 2px;border-bottom:1px solid #f3f3f3;cursor:pointer;font-size:15px}
+.item span:last-child{color:#ccc}
+.item.red{color:#e5484d}
+@keyframes sp{to{transform:rotate(360deg)}}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+@keyframes fd{from{opacity:0}}
+</style>
+</head>
+<body>
+
+<div id="gate" class="hide">
+  <div class="ic"></div>
+  <div class="gname">尾 巴 镇</div>
+  <div class="gtitle">验证「尾巴镇」社区成员身份</div>
+  <div class="gsub" id="gsub">只有尾巴镇的成员可以使用，验证一次就行</div>
+  <a class="pill" id="glogin" href="#">用 Discord 登录</a>
+  <a class="pill ghost hide" id="gcomm" href="https://discord.com/channels/1379304008157499423" target="_blank" rel="noopener">打开社区</a>
+</div>
+
+<div id="app" class="hide">
+  <div class="top"><h1 id="ttl">首页</h1><small id="tsub"></small></div>
+
+  <div class="page" id="p-home"><div id="homeList"><div class="spin"></div></div></div>
+
+  <div class="page hide" id="p-up">
+    <div id="upPick" class="drop" onclick="$('#fCard').click()"><b>选择角色卡</b>PNG 或 JSON，上传后自动变成带锁卡</div>
+    <input type="file" id="fCard" accept=".png,.json,image/png,application/json" class="hide">
+    <div id="upForm" class="hide">
+      <div class="pv"><div class="th" id="upTh"></div><div><div class="t1" id="upName"></div><div class="t2" id="upStat"></div><button class="mini" onclick="resetUpload()">换一张</button></div></div>
+      <div id="upFor" class="hint hide"></div>
+      <div class="lab">一句话简介（选填，会显示在首页）</div>
+      <textarea class="inp" id="upIntro" maxlength="200" placeholder="比如：冷淡学长 × 青梅"></textarea>
+      <div class="lab">加锁方式</div>
+      <div class="seg" id="upSeg"><button data-v="role" class="on">尾巴镇身份组</button><button data-v="password">密码</button></div>
+      <div id="upPwBox" class="hide"><input class="inp" id="upPw" type="text" placeholder="设置解锁密码（4 位以上）" style="margin-top:10px" autocomplete="off"></div>
+      <div class="hint" id="upHint">玩家打开卡时要用 Discord 验证尾巴镇身份组，通过后才解锁</div>
+      <div class="lab">外置世界书（选填）</div>
+      <button class="mini" onclick="$('#fWorld').click()">＋ 添加世界书 JSON</button>
+      <input type="file" id="fWorld" accept=".json,application/json" multiple class="hide">
+      <div class="chips" id="upWorlds"></div>
+      <div class="center"><button class="pill dark" id="upGo" onclick="doUpload()">生成带锁卡</button></div>
+      <div class="hint" style="text-align:center">卡里的脚本、正则和作者署名原样保留，只是锁起来</div>
+    </div>
+  </div>
+
+  <div class="page hide" id="p-my"><div id="myList"><div class="spin"></div></div></div>
+
+  <div class="page hide" id="p-me">
+    <div class="me"><div class="av" id="meAv"></div><div class="nm" id="meNm"></div></div>
+    <div class="item" onclick="$('#fTrace').click()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
+    <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
+    <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
+    <div class="item red" onclick="logout()"><span>退出登录</span><span></span></div>
+  </div>
+
+  <nav class="tabs">
+    <button class="tab on" data-p="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>首页</button>
+    <button class="tab" data-p="up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg>上传</button>
+    <button class="tab" data-p="my"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>我的卡</button>
+    <button class="tab" data-p="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>我的</button>
+  </nav>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const API = 'https://dc-card-lock.netlify.app';
+let TOKEN = localStorage.getItem('wb_t') || '';
+const auth = () => TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {};
+function logout() { localStorage.removeItem('wb_t'); TOKEN = ''; location.replace(location.pathname); }
+const GUILD_ID = '1379304008157499423', GUILD_NAME = '尾巴镇';
+let ME = null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(t, ms = 2200) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), ms); }
+async function api(path, opt = {}) {
+  const r = await fetch(API + path, { ...opt, headers: { ...(opt.headers || {}), ...auth() } });
+  if (r.status === 401) { showGate(); throw new Error('login'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || 'error'), { j, status: r.status });
+  return j;
+}
+const fmtTime = t => { const d = new Date(typeof t === 'number' ? t : Date.parse(t)); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+// ───────── 登录 ─────────
+const LOGIN_MSG = {
+  not_member: ['你还不是「尾巴镇」的成员', '加入尾巴镇并完成社区验证后再来'],
+  pending: ['还差一步', '你已经在尾巴镇里了，但还没完成社区验证'],
+  no_role: ['还差一步', '你在尾巴镇里了，但还没有「成员」身份组\n完成社区验证后再登录一次'],
+  denied: ['已取消', '你取消了 Discord 授权'],
+  error: ['Discord 暂时没有响应', '稍后再试一次'],
+};
+function showGate() {
+  $('#app').classList.add('hide'); $('#gate').classList.remove('hide');
+  const q = new URLSearchParams(location.search).get('login');
+  if (q && LOGIN_MSG[q]) {
+    $('.gtitle').textContent = LOGIN_MSG[q][0]; $('#gsub').textContent = LOGIN_MSG[q][1]; $('#gsub').classList.add('err');
+    $('#gcomm').classList.toggle('hide', !['not_member', 'pending', 'no_role'].includes(q));
+    $('#gate .pill').textContent = '重新验证';
+  }
+}
+async function boot() {
+  const hm = location.hash.match(/[#&]t=([^&]+)/);
+  if (hm) { TOKEN = decodeURIComponent(hm[1]); localStorage.setItem('wb_t', TOKEN); history.replaceState(null, '', location.pathname); }
+  $('#glogin').href = API + '/site/login';
+  if (!TOKEN) return showGate();
+  try {
+    const r = await fetch(API + '/api/me', { headers: auth() });
+    if (r.status === 401) localStorage.removeItem('wb_t');
+    if (!r.ok) return showGate();
+    ME = (await r.json()).user;
+  } catch { return showGate(); }
+  if (location.search) history.replaceState(null, '', location.pathname);
+  $('#gate').classList.add('hide'); $('#app').classList.remove('hide');
+  $('#meNm').textContent = ME.name || 'Discord 用户';
+  if (ME.avatar) $('#meAv').style.backgroundImage = `url('${ME.avatar}')`; else $('#meAv').textContent = (ME.name || '尾').trim().slice(0, 1).toUpperCase();
+  go('home');
+}
+
+// ───────── 底栏 ─────────
+const TITLES = { home: '首页', up: '上传', my: '我的卡', me: '我的' };
+function go(p) {
+  for (const k of Object.keys(TITLES)) $('#p-' + k).classList.toggle('hide', k !== p);
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  $('#ttl').textContent = TITLES[p]; $('#tsub').textContent = p === 'home' ? GUILD_NAME : '';
+  if (p === 'home') loadHome();
+  if (p === 'my') loadMine();
+  scrollTo(0, 0);
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.p));
+
+// ───────── 首页 ─────────
+let HOME = [];
+const thumbUrl = c => c.thumb || '';
+const lockLabel = t => t === 'password' ? '密码' : '身份组';
+async function loadHome() {
+  try {
+    HOME = (await api('/api/cards')).cards;
+    $('#homeList').innerHTML = HOME.length ? `<div class="grid">${HOME.map((c, i) => `
+      <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"><span class="lk">${lockLabel(c.lock_type)}</span></div>
+      <div class="nm">${esc(c.name)}</div><div class="au">${esc(c.owner_name)}</div></div>`).join('')}</div>` : '<div class="empty">还没有卡，去「上传」发第一张</div>';
+  } catch (e) { if (e.message !== 'login') $('#homeList').innerHTML = '<div class="empty">加载失败，下拉刷新试试</div>'; }
+}
+function sheet(html) {
+  const m = document.createElement('div'); m.className = 'mask';
+  m.innerHTML = `<div class="sheet"><div class="bar"></div>${html}</div>`;
+  m.onclick = e => { if (e.target === m) m.remove(); };
+  document.body.appendChild(m); return m;
+}
+function openCard(c) {
+  sheet(`<div class="big" style="background-image:url('${esc(thumbUrl(c))}')"></div><h2>${esc(c.name)}</h2>
+    <div class="meta">${esc(c.owner_name)} · v${c.version} · ${lockLabel(c.lock_type)}解锁</div>
+    ${c.intro ? `<div class="intro">${esc(c.intro)}</div>` : ''}
+    <div class="center"><button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button></div>
+    <div class="hint" style="text-align:center">导入酒馆后打开，允许酒馆助手运行卡内脚本，按提示${c.lock_type === 'password' ? '输入作者给的密码' : '验证尾巴镇身份组'}</div>`);
+}
+
+// ───────── 我的卡 ─────────
+let MINE = [];
+async function loadMine() {
+  try {
+    MINE = (await api('/api/my')).cards;
+    $('#myList').innerHTML = MINE.length ? MINE.map((c, i) => `
+      <div class="row" onclick="openMine(MINE[${i}])"><div class="th" style="background-image:url('${esc(c.thumb)}')"></div>
+      <div class="tx"><div class="t1">${esc(c.name)}</div><div class="t2">v${c.version} · ${lockLabel(c.lock_type)} · ${c.claims} 次领取${c.has_shell ? '' : ' · 未完成'}</div></div><div class="ar">›</div></div>`).join('')
+      : '<div class="empty">你还没上传过卡</div>';
+  } catch (e) { if (e.message !== 'login') $('#myList').innerHTML = '<div class="empty">加载失败</div>'; }
+}
+async function openMine(c) {
+  const m = sheet(`<div class="big" style="background-image:url('${esc(c.thumb)}')"></div><h2>${esc(c.name)}</h2>
+    <div class="meta">v${c.version} · ${lockLabel(c.lock_type)}解锁 · 更新于 ${fmtTime(c.updated)}</div>
+    <div class="center">
+      ${c.has_shell ? `<button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button>` : ''}
+      <button class="pill ghost" id="mUp">上传新版本</button>
+      <button class="pill ghost" id="mDel" style="color:#e5484d">删除这张卡</button>
+    </div>
+    <div class="lab">领取记录</div><div id="mClaims"><div class="spin"></div></div>`);
+  m.querySelector('#mUp').onclick = () => { m.remove(); startUpdate(c); };
+  m.querySelector('#mDel').onclick = async () => {
+    if (!confirm(`删除「${c.name}」？已发出去的带锁卡将无法再解锁。`)) return;
+    try { await api(`/api/cards?id=${encodeURIComponent(c.id)}`, { method: 'DELETE' }); m.remove(); toast('已删除'); loadMine(); } catch { toast('删除失败'); }
+  };
+  try {
+    const cl = (await api(`/api/claims?id=${encodeURIComponent(c.id)}`)).claims;
+    m.querySelector('#mClaims').innerHTML = cl.length ? cl.map(x => `<div class="claim"><span>${esc(x.name || x.user_id || '未知')}${x.type === 'password' ? '' : ''} · v${x.version}</span><span>${fmtTime(x.at)}</span></div>`).join('') : '<div class="hint">还没有人领取</div>';
+  } catch { m.querySelector('#mClaims').innerHTML = '<div class="hint">加载失败</div>'; }
+}
+
+// ───────── PNG / 卡数据 ─────────
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const isPng = b => b.length > 8 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71;
+function chunks(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength); const out = []; let p = 8;
+  while (p + 8 <= b.length) {
+    const len = dv.getUint32(p); const type = String.fromCharCode(...b.subarray(p + 4, p + 8));
+    out.push({ type, data: b.subarray(p + 8, p + 8 + len) }); p += 12 + len; if (type === 'IEND') break;
+  }
+  return out;
+}
+const latin1 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return s; };
+const b64ToUtf8 = s => new TextDecoder().decode(Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0)));
+function utf8ToB64(str) { const u = new TextEncoder().encode(str); return btoa(latin1(u)); }
+async function inflate(u) { const ds = new DecompressionStream('deflate'); return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(ds)).arrayBuffer()); }
+async function readPngCard(b) {
+  const t = {};
+  for (const c of chunks(b)) {
+    if (c.type === 'tEXt') { const z = c.data.indexOf(0); t[latin1(c.data.subarray(0, z)).toLowerCase()] = latin1(c.data.subarray(z + 1)); }
+    else if (c.type === 'zTXt') { const z = c.data.indexOf(0); t[latin1(c.data.subarray(0, z)).toLowerCase()] = latin1(await inflate(c.data.subarray(z + 2))); }
+    else if (c.type === 'iTXt') {
+      const z = c.data.indexOf(0); const key = latin1(c.data.subarray(0, z)).toLowerCase(); const comp = c.data[z + 1];
+      let p = z + 3; p = c.data.indexOf(0, p) + 1; p = c.data.indexOf(0, p) + 1;
+      const body = comp ? await inflate(c.data.subarray(p)) : c.data.subarray(p);
+      t[key] = new TextDecoder().decode(body);
+    }
+  }
+  const raw = t.ccv3 || t.chara; if (!raw) throw new Error('这张 PNG 里没有角色卡数据（手机相册发的图会丢数据，请用原文件）');
+  return JSON.parse(b64ToUtf8(raw));
+}
+function mkChunk(type, data) {
+  const b = new Uint8Array(12 + data.length); const dv = new DataView(b.buffer);
+  dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i); b.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length))); return b;
+}
+const textChunk = (k, v) => { const kb = Uint8Array.from(k, c => c.charCodeAt(0)); const vb = Uint8Array.from(v, c => c.charCodeAt(0)); const d = new Uint8Array(kb.length + 1 + vb.length); d.set(kb); d.set(vb, kb.length + 1); return mkChunk('tEXt', d); };
+function writePngCard(png, v2, v3) {
+  const parts = [png.subarray(0, 8)];
+  for (const c of chunks(png)) {
+    if (['tEXt', 'iTXt', 'zTXt'].includes(c.type)) continue;
+    if (c.type === 'IEND') { parts.push(textChunk('chara', utf8ToB64(v2))); parts.push(textChunk('ccv3', utf8ToB64(v3))); }
+    parts.push(mkChunk(c.type, c.data));
+  }
+  const n = parts.reduce((a, p) => a + p.length, 0); const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+function loadImg(blob) { return new Promise((res, rej) => { const u = URL.createObjectURL(blob); const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); }
+async function canvasPng(img, maxW) {
+  const s = Math.min(1, maxW / img.naturalWidth); const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer());
+}
+function thumbOf(img) {
+  const W = 300, H = 400, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight); const w = img.naturalWidth * s, h = img.naturalHeight * s;
+  x.fillStyle = '#f4f4f6'; x.fillRect(0, 0, W, H); x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); return c.toDataURL('image/jpeg', .8);
+}
+function placeholderImg(name) {
+  const c = document.createElement('canvas'); c.width = 600; c.height = 800; const x = c.getContext('2d');
+  x.fillStyle = '#f2f2f4'; x.fillRect(0, 0, 600, 800); x.fillStyle = '#9a9aa2'; x.font = 'bold 200px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText((name || '?').slice(0, 1), 300, 400);
+  return new Promise(r => c.toBlob(async b => r(await loadImg(b)), 'image/png'));
+}
+
+// ───────── 上传 ─────────
+let UP = null;          // { full, img, pngBytes, worlds: [], update: card|null }
+let LOCK_TYPE = 'role';
+document.querySelectorAll('#upSeg button').forEach(b => b.onclick = () => setLockType(b.dataset.v));
+function setLockType(v) {
+  LOCK_TYPE = v;
+  document.querySelectorAll('#upSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+  $('#upPwBox').classList.toggle('hide', v !== 'password');
+  $('#upHint').textContent = v === 'password'
+    ? (UP && UP.update && UP.update.lock_type === 'password' ? '不填就沿用原来的密码。玩家打开卡时输入这个密码解锁' : '玩家打开卡时输入这个密码解锁，密码只有你知道')
+    : '玩家打开卡时要用 Discord 验证尾巴镇身份组，通过后才解锁';
+}
+function resetUpload() {
+  UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
+  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); setLockType('role');
+}
+function startUpdate(c) {
+  resetUpload(); UP = { update: c, worlds: [] };
+  go('up');
+  $('#upFor').textContent = `正在给「${c.name}」上传 v${c.version + 1}。选择新版卡文件，玩家会收到更新提示`;
+  $('#upFor').classList.remove('hide');
+  $('#upIntro').value = c.intro || ''; setLockType(c.lock_type || 'role');
+  $('#upPick').querySelector('b').textContent = `选择「${c.name}」的新版卡`;
+}
+$('#fCard').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const b = new Uint8Array(await f.arrayBuffer());
+    let card, img = null, png = null;
+    if (isPng(b)) { card = await readPngCard(b); png = b; img = await loadImg(new Blob([b], { type: 'image/png' })); }
+    else { card = JSON.parse(new TextDecoder().decode(b)); }
+    const full = JSON.parse(JSON.stringify(card.data || card));
+    if (!full || typeof full !== 'object' || (!full.name && !full.description && !full.first_mes)) throw new Error('看不懂这个文件，不像角色卡');
+    if (full.extensions && full.extensions.dc_lock) throw new Error('这张已经是带锁卡了，请上传原卡');
+    if (!img) img = await placeholderImg(full.name);
+    const keep = UP && UP.update ? UP : { worlds: [] };
+    UP = { ...keep, full, img, png };
+    const ext = full.extensions || {};
+    $('#upTh').style.backgroundImage = `url('${thumbOf(img)}')`;
+    $('#upName').textContent = full.name || '未命名';
+    $('#upStat').innerHTML = [
+      `人设 ${(full.description || '').length} 字`, `开场白 ${1 + (full.alternate_greetings || []).length} 个`,
+      `世界书 ${((full.character_book || {}).entries || []).length} 条`, `正则 ${(ext.regex_scripts || []).length} 条`,
+      `脚本 ${((ext.tavern_helper || {}).scripts || []).length} 个`].join(' · ');
+    $('#upPick').classList.add('hide'); $('#upForm').classList.remove('hide');
+  } catch (err) { toast(err.message || '读取失败', 3200); $('#fCard').value = ''; }
+};
+$('#fWorld').onchange = async e => {
+  for (const f of e.target.files) {
+    try { const j = JSON.parse(await f.text()); if (!j.entries) throw 0; UP.worlds.push({ name: f.name.replace(/\.json$/i, ''), data: j }); }
+    catch { toast(`${f.name} 不是世界书`); }
+  }
+  e.target.value = ''; renderWorlds();
+};
+function renderWorlds() {
+  $('#upWorlds').innerHTML = UP.worlds.map((w, i) => `<span class="chip">${esc(w.name)} · ${Object.keys(w.data.entries).length} 条<i onclick="UP.worlds.splice(${i},1);renderWorlds()">×</i></span>`).join('');
+}
+const newId = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+let LOCK_SRC = null;
+async function doUpload() {
+  if (!UP || !UP.full) return;
+  const btn = $('#upGo'); btn.disabled = true; btn.textContent = '正在生成…';
+  try {
+    const pw = $('#upPw').value;
+    if (LOCK_TYPE === 'password' && !(UP.update && UP.update.lock_type === 'password') && pw.length < 4) throw new Error('密码至少 4 位');
+    if (LOCK_TYPE === 'password' && pw && pw.length < 4) throw new Error('密码至少 4 位');
+    if (!LOCK_SRC) LOCK_SRC = await (await fetch('lock.js', { cache: 'no-store' })).text();
+    const full = JSON.parse(JSON.stringify(UP.full));
+    const ext = { ...(full.extensions || {}) }; delete ext.world; full.extensions = ext;
+    const id = UP.update ? UP.update.id : newId();
+    const version = UP.update ? UP.update.version + 1 : 1;
+    // 1. 内容上传到服务器
+    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), lock_type: LOCK_TYPE, password: LOCK_TYPE === 'password' ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
+    if (body.length > 5.4 * 1024 * 1024) throw new Error('卡太大了（超过 5MB），先删掉一些内容再试');
+    await api('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    // 2. 本地生成壳卡
+    const LOCK_TEXT = LOCK_TYPE === 'password'
+      ? '这张卡需要输入作者给的密码后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示输入密码。'
+      : '这张卡需要验证「尾巴镇」身份组后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示验证。';
+    const lockScript = { type: 'script', enabled: true, name: 'DC 卡锁 · 社区验证', id: crypto.randomUUID(), content: LOCK_SRC,
+      info: '这张卡的完整内容需要解锁后才会出现。只需一次。', button: { enabled: false, buttons: [] }, data: {}, export_with: { data: false, button: false }, dc_card_lock: true };
+    const shellData = {
+      name: full.name || '', description: LOCK_TEXT, personality: '', scenario: '', first_mes: LOCK_TEXT, mes_example: '',
+      creator_notes: full.creator_notes || '', system_prompt: '', post_history_instructions: '', alternate_greetings: [],
+      tags: Array.isArray(full.tags) ? full.tags : [], creator: full.creator || ME.name || '', character_version: full.character_version || String(version),
+      extensions: {
+        dc_lock: { card_id: id, version, server: API, guild_id: GUILD_ID, guild_name: GUILD_NAME, name: full.name || '', shell: true, lock_type: LOCK_TYPE },
+        tavern_helper: { scripts: [lockScript], variables: {} },
+      },
+    };
+    const v2 = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: shellData });
+    const v3 = JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data: { ...shellData, group_only_greetings: [] } });
+    let base = UP.png && UP.png.length < 1.5 * 1024 * 1024 ? UP.png : await canvasPng(UP.img, 800);
+    if (base.length > 1.8 * 1024 * 1024) base = await canvasPng(UP.img, 600);
+    const shell = writePngCard(base, v2, v3);
+    // 自检：壳卡里不能有受保护内容
+    const sh = v2 + v3; const probes = [];
+    for (const k of ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions']) if ((full[k] || '').length > 8) probes.push(full[k].slice(0, 30));
+    (full.alternate_greetings || []).forEach(g => g && g.length > 8 && probes.push(g.slice(0, 30)));
+    ((full.character_book || {}).entries || []).forEach(e => e.content && e.content.length > 8 && probes.push(e.content.slice(0, 30)));
+    if (probes.some(p => sh.includes(p))) throw new Error('壳卡自检没通过，已停止');
+    // 3. 壳卡上传
+    const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'image/png', ...auth() }, body: shell });
+    if (!r.ok) throw new Error('带锁卡上传失败');
+    // 4. 下载
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([shell], { type: 'image/png' }));
+    a.download = `${(full.name || 'card').replace(/[\\/:*?"<>|]/g, '')}_带锁_v${version}.png`; document.body.appendChild(a); a.click(); a.remove();
+    toast(UP.update ? `已更新到 v${version}` : '带锁卡已生成，也发到了首页', 3000);
+    resetUpload(); go('my');
+  } catch (e) {
+    const m = { version_mismatch: '版本对不上，刷新一下再试', not_owner: '这不是你的卡', too_large: '卡太大了（超过 5MB）', password_required: '请设置密码', bad_password: '密码 4 到 64 位' };
+    if (e.message !== 'login') toast(m[e.message] || e.message || '失败了', 3200);
+  } finally { btn.disabled = false; btn.textContent = '生成带锁卡'; }
+}
+
+async function dlShell(id, name, btn) {
+  btn.disabled = true; const t = btn.textContent; btn.textContent = '正在下载…';
+  try {
+    const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { headers: auth() });
+    if (!r.ok) throw 0;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
+    a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}_带锁.png`; document.body.appendChild(a); a.click(); a.remove();
+  } catch { toast('下载失败'); } finally { btn.disabled = false; btn.textContent = t; }
+}
+
+// ───────── 溯源 ─────────
+$('#fTrace').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const b = new Uint8Array(await f.arrayBuffer());
+    let text = '';
+    if (isPng(b)) { for (const c of chunks(b)) if (c.type === 'tEXt') { const z = c.data.indexOf(0); try { text += b64ToUtf8(latin1(c.data.subarray(z + 1))) + '\n'; } catch { } } }
+    else text = new TextDecoder().decode(b);
+    const j = await api('/api/trace', { method: 'POST', body: text });
+    const mine = j.hits.filter(h => !h.other);
+    sheet(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
+      : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
+      : mine.map(h => `<div class="kv"><span>领取人</span><span>${esc(h.name || '未知')}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card)} v${h.version}</span></div><div class="kv"><span>领取时间</span><span>${fmtTime(h.at)}</span></div>`).join('<div style="height:14px"></div>')}`);
+  } catch (err) { if (err.message !== 'login') toast('查询失败'); }
+};
+function showHelp() {
+  sheet(`<h2>使用说明</h2><div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选加锁方式（尾巴镇身份组或密码），点生成。
+2. 带锁卡会自动下载，同时出现在首页。发出去的只是空壳，里面没有人设、开场白和世界书。
+3. 玩家导入后打开，允许酒馆助手运行卡内脚本，验证或输入密码后才解锁。
+4. 每个人解锁到的内容都藏着隐形水印。在别处看到流出的卡，下载后用「查二传」就能查到是谁领的。
+5. 解锁后的卡只认解锁那台酒馆，导出给别人打开会变回空壳。
+6. 有新版本就在「我的卡」里上传新版本，玩家打开时会收到更新提示。</div>`);
+}
+boot();
+</script>
+</body>
+</html>
