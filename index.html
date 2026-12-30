@@ -77,7 +77,8 @@ textarea.inp{min-height:70px;resize:vertical}
 .mrow i{font-style:normal;color:#bbb;cursor:pointer;padding:0 4px}
 .cpick{padding:14px 4px;border-bottom:1px solid #f3f3f3;cursor:pointer;display:flex;justify-content:space-between}
 .cpick.on{font-weight:700}
-.cpick .del{color:#e5484d;font-size:13px}
+.cpick{align-items:center}
+.cpick .del{color:#e5484d;font-size:14px;background:#fdeeee;border-radius:10px;padding:8px 16px;margin:-6px 0}
 #tsub{cursor:pointer}
 .mini{border:0;background:none;color:#5865F2;font-size:13px;cursor:pointer;padding:0}
 .center{display:flex;flex-direction:column;align-items:center}
@@ -268,7 +269,7 @@ async function loadHome() {
 let COMM = '', COMMS = [{ id: GUILD_ID, name: GUILD_NAME }];
 async function loadComms() { try { COMMS = (await api('/api/communities')).communities; if (UP) renderMethods(); } catch {} }
 function renderHome() {
-  $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
+  if (!$('#p-home').classList.contains('hide')) $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
   const list = HOME.map((c, i) => [c, i]).filter(([c]) => !COMM || (COMM === '密码' ? c.has_pw : (c.guilds || []).includes(COMM)));
   {
     $('#homeList').innerHTML = list.length ? `<div class="grid">${list.map(([c, i]) => `
@@ -285,7 +286,7 @@ function pickComm() {
     }).join('')}
     <div class="cpick addrow" style="color:#5865F2">＋ 添加社区</div>`);
   m.querySelectorAll('.cpick[data-n]').forEach(el => el.onclick = e => {
-    if (e.target.classList.contains('del')) return delComm(e.target.dataset.id, m);
+    if (e.target.classList.contains('del')) { e.stopPropagation(); if (confirm(`删除「${el.dataset.n}」？已经用这个社区加锁的卡不受影响`)) delComm(e.target.dataset.id, m); return; }
     COMM = el.dataset.n; m.remove(); renderHome();
   });
   m.querySelector('.addrow').onclick = () => { m.remove(); addCommSheet(); };
@@ -474,7 +475,7 @@ $('#fCard').onchange = async e => {
       `人设 ${(full.description || '').length} 字`, `开场白 ${1 + (full.alternate_greetings || []).length} 个`,
       `世界书 ${((full.character_book || {}).entries || []).length} 条`, `正则 ${(ext.regex_scripts || []).length} 条`,
       `脚本 ${((ext.tavern_helper || {}).scripts || []).length} 个`].join(' · ');
-    $('#upPick').classList.add('hide'); $('#upForm').classList.remove('hide');
+    $('#upPick').classList.add('hide'); $('#upForm').classList.remove('hide'); renderMethods();
   } catch (err) { toast(err.message || '读取失败', 3200); $('#fCard').value = ''; }
 };
 $('#fWorld').onchange = async e => {
