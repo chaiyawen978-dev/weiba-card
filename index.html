@@ -151,6 +151,9 @@ textarea.inp{min-height:70px;resize:vertical}
       <div id="upFor" class="hint hide"></div>
       <div class="lab">一句话简介（选填，会显示在首页）</div>
       <textarea class="inp" id="upIntro" maxlength="200" placeholder="比如：冷淡学长 × 青梅"></textarea>
+      <div class="lab">定时发布（选填）</div>
+      <input class="inp" id="upPub" type="datetime-local">
+      <div class="hint">不填就马上发布。到时间前只有你自己看得到，别人不能下载和解锁</div>
       <div id="upNotesBox" class="hide"><div class="lab">更新说明（选填，玩家收到更新提示时能看到）</div>
       <textarea class="inp" id="upNotes" maxlength="300" placeholder="比如：修了开场白错字，世界书加了两条"></textarea></div>
       <div class="lab">解锁方式（可以选多个，玩家满足任意一个就能解锁）</div>
@@ -227,7 +230,7 @@ function showCardGate(id, gv) {
   $('#gsub').textContent = '用 Discord 验证这张卡要求的社区身份组，通过后就能下载';
   $('#glogin').href = `${API}/site/login?card=${encodeURIComponent(id)}`;
   $('#glogin').textContent = '用 Discord 验证';
-  const M = { not_member: ['你还不是这个社区的成员', '加入社区并完成验证后再试'], pending: ['还差一步', '完成社区验证后再试'], no_role: ['还差一步', '拿到社区身份组后再试'], denied: ['已取消', '可以重新验证'], blocked: ['无法解锁', '作者已停止向你提供这张卡'], error: ['Discord 暂时没有响应', '稍后再试'] };
+  const M = { not_member: ['你还不是这个社区的成员', '加入社区并完成验证后再试'], pending: ['还差一步', '完成社区验证后再试'], no_role: ['还差一步', '拿到社区身份组后再试'], denied: ['已取消', '可以重新验证'], blocked: ['无法解锁', '作者已停止向你提供这张卡'], not_published: ['还没发布', '这张卡还没到作者设定的发布时间'], error: ['Discord 暂时没有响应', '稍后再试'] };
   if (gv && M[gv]) { $('.gtitle').textContent = M[gv][0]; $('#gsub').textContent = M[gv][1]; $('#gsub').classList.add('err'); $('#glogin').textContent = '重新验证'; }
 }
 function showGate() {
@@ -319,7 +322,7 @@ function renderHome() {
   {
     $('#homeList').innerHTML = list.length ? `<div class="grid">${list.map(([c, i]) => `
       <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"></div>
-      <div class="nm">${esc(c.name)}</div></div>`).join('')}</div>` : `<div class="empty">${HOME.length ? '这个社区还没有卡' : '还没有卡，去「上传」发第一张'}</div>`;
+      <div class="nm">${esc(c.name)}</div>${isFuture(c.publish_at) ? `<div style="font-size:11.5px;color:#5b63e8;text-align:center">${fmtPub(c.publish_at)} 发布</div>` : ''}</div>`).join('')}</div>` : `<div class="empty">${HOME.length ? '这个社区还没有卡' : '还没有卡，去「上传」发第一张'}</div>`;
   }
 }
 function pickComm() {
@@ -415,7 +418,7 @@ async function loadMine() {
     MINE = (await api('/api/my')).cards;
     $('#myList').innerHTML = MINE.length ? MINE.map((c, i) => `
       <div class="row" onclick="openMine(MINE[${i}])"><div class="th" style="background-image:url('${esc(c.thumb)}')"></div>
-      <div class="tx"><div class="t1">${esc(c.name)}</div><div class="t2">v${c.version} · ${lockLabel(c)} · ${c.claims} 次领取${c.has_shell ? '' : ' · 未完成'}</div></div><div class="ar">›</div></div>`).join('')
+      <div class="tx"><div class="t1">${esc(c.name)}</div><div class="t2">v${c.version} · ${lockLabel(c)} · ${c.claims} 次领取${c.has_shell ? '' : ' · 未完成'}${isFuture(c.publish_at) ? ` · ${fmtPub(c.publish_at)} 发布` : ''}</div></div><div class="ar">›</div></div>`).join('')
       : '<div class="empty">你还没上传过卡</div>';
   } catch (e) { if (e.message !== 'login') $('#myList').innerHTML = '<div class="empty">加载失败</div>'; }
 }
@@ -443,6 +446,7 @@ async function editCard(c) {
       <div style="display:flex;align-items:center;gap:12px"><div class="th" id="edTh" style="width:64px;height:64px;border-radius:14px;background:#f4f4f6 url('${esc(newImg ? thumbOf(newImg) : c.thumb)}') center/cover"></div><button class="mini" id="edPic">换封面</button><input type="file" id="edFile" accept="image/*" class="hide"></div>
       <div class="lab">名字</div><input class="inp" data-f="name" value="${esc(D.name || '')}">
       <div class="lab">简介</div><textarea class="inp" id="eIntro" rows="2" maxlength="200" placeholder="一句话介绍（可不填）">${esc(c.intro || '')}</textarea>
+      <div class="lab">定时发布（不填就是已发布）</div><input class="inp" id="ePub" type="datetime-local" value="${isFuture(c.publish_at) ? toLocalInput(c.publish_at) : ''}">
       <div class="lab">解锁方式（满足任一即可）</div><div id="eMethods"></div><div id="eAdd" style="margin-top:8px"></div>
       <div id="ePwBox" class="${P ? '' : 'hide'}"><input class="inp" id="ePw" type="text" placeholder="${c.has_pw ? '不填就沿用原来的密码' : '设置解锁密码（4 位以上）'}" style="margin-top:10px" autocomplete="off"></div>
       ${FIELDS.map(([k, n, r]) => `<div class="lab">${n}</div>${ta(k, D[k], r)}`).join('')}
@@ -513,17 +517,19 @@ async function editCard(c) {
     if (P && !c.has_pw && pw.length < 4) return toast('密码至少 4 位');
     if (P && pw && (pw.length < 4 || pw.length > 64)) return toast('密码 4 到 64 位');
     if (!String(D.name || '').trim()) return toast('名字不能为空');
+    const pv = body.querySelector('#ePub').value, pubAt = fromLocalInput(pv);
+    if (pv && !isFuture(pubAt)) return toast('发布时间要晚于现在');
     const changed = JSON.stringify([D, WL]) !== ORIG || !!newImg;
     btn.disabled = true; btn.textContent = '正在保存…';
     try {
       if (!changed) {
-        await api('/api/cards', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, intro, guilds: G, use_password: P, password: P ? pw : '' }) });
+        await api('/api/cards', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, intro, publish_at: pubAt, guilds: G, use_password: P, password: P ? pw : '' }) });
         m.remove(); toast('已保存'); loadMine(); return;
       }
       let img = newImg, png = newPng;
       if (!img) { const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(c.id)}&raw=1`, { headers: auth() }); if (!r.ok) throw new Error('读取封面失败'); png = new Uint8Array(await r.arrayBuffer()); img = await loadImg(new Blob([png], { type: 'image/png' })); }
       UP = { update: c, full: D, img, png, worlds: WL };
-      $('#upIntro').value = intro; $('#upNotes').value = body.querySelector('#eNotes').value.trim(); $('#upPw').value = P ? pw : '';
+      $('#upIntro').value = intro; $('#upPub').value = pv; $('#upNotes').value = body.querySelector('#eNotes').value.trim(); $('#upPw').value = P ? pw : '';
       GUILDS = G; USE_PW = P;
       const ok = await doUpload({ silent: true });
       if (ok) { m.remove(); loadMine(); }
@@ -650,14 +656,14 @@ function addGuild(g) { if (!GUILDS.some(x => x.id === g.id)) GUILDS.push(g); ren
 function setPw(v) { USE_PW = v; if (!v) $('#upPw').value = ''; renderMethods(); }
 function resetUpload() {
   UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
-  $('#upIntro').value = ''; $('#upNotes').value = ''; $('#upNotesBox').classList.add('hide'); $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
+  $('#upIntro').value = ''; $('#upPub').value = ''; $('#upNotes').value = ''; $('#upNotesBox').classList.add('hide'); $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
 }
 function startUpdate(c) {
   resetUpload(); UP = { update: c, worlds: [] };
   go('up');
   $('#upFor').textContent = `正在给「${c.name}」上传 v${c.version + 1}。选择新版卡文件，玩家会收到更新提示`;
   $('#upFor').classList.remove('hide'); $('#upNotesBox').classList.remove('hide');
-  $('#upIntro').value = c.intro || ''; GUILDS = (c.guild_list || []).map(g => ({ id: g.id, name: g.name, role: g.role || '' })); USE_PW = !!c.has_pw; renderMethods();
+  $('#upIntro').value = c.intro || ''; $('#upPub').value = isFuture(c.publish_at) ? toLocalInput(c.publish_at) : ''; GUILDS = (c.guild_list || []).map(g => ({ id: g.id, name: g.name, role: g.role || '' })); USE_PW = !!c.has_pw; renderMethods();
   $('#upPick').querySelector('b').textContent = `选择「${c.name}」的新版卡`;
 }
 $('#fCard').onchange = async e => {
@@ -711,7 +717,9 @@ async function doUpload(opt = {}) {
     const id = UP.update ? UP.update.id : newId();
     const version = UP.update ? UP.update.version + 1 : 1;
     // 1. 内容上传到服务器
-    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), notes: UP.update ? $('#upNotes').value.trim() : '', guilds: GUILDS, use_password: USE_PW, password: USE_PW ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
+    const pubAt = fromLocalInput($('#upPub').value);
+    if ($('#upPub').value && !isFuture(pubAt)) throw new Error('发布时间要晚于现在');
+    const body = JSON.stringify({ id, version, publish_at: pubAt, name: full.name || '', intro: $('#upIntro').value.trim(), notes: UP.update ? $('#upNotes').value.trim() : '', guilds: GUILDS, use_password: USE_PW, password: USE_PW ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
     if (body.length > 5.4 * 1024 * 1024) throw new Error('卡太大了（超过 5MB），先删掉一些内容再试');
     await api('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     // 2. 本地生成壳卡
@@ -759,7 +767,7 @@ async function dlShell(id, name, btn) {
   btn.disabled = true; const t = btn.textContent; btn.textContent = '正在下载…';
   try {
     const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { headers: auth() });
-    if (r.status === 403) { const j = await r.json().catch(() => ({})); if (j.error === 'blocked') { toast('作者已停止向你提供这张卡'); return; } }
+    if (r.status === 403) { const j = await r.json().catch(() => ({})); if (j.error === 'blocked') { toast('作者已停止向你提供这张卡'); return; } if (j.error === 'not_published') { toast('这张卡还没到发布时间'); return; } }
     if (!r.ok) throw 0;
     const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
     a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}_带锁.png`; document.body.appendChild(a); a.click(); a.remove();
@@ -806,7 +814,7 @@ async function dlUnlocked(id, name, hasPw, btn, needGuild) {
     a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}.png`; document.body.appendChild(a); a.click(); a.remove();
     toast('已下载，导入小手机就能用');
   } catch (e) {
-    const m = { wrong_password: '密码不对', too_many: '试太多次了，10 分钟后再来', not_found: '这张卡不在了', blocked: '作者已停止向你提供这张卡', need_guild: '验证过期了，再点一次', need_password: '先输入密码' };
+    const m = { wrong_password: '密码不对', too_many: '试太多次了，10 分钟后再来', not_found: '这张卡不在了', blocked: '作者已停止向你提供这张卡', not_published: '这张卡还没到发布时间', need_guild: '验证过期了，再点一次', need_password: '先输入密码' };
     if (e.message === 'need_guild') sessionStorage.removeItem('gv_' + id);
     if (e.message !== 'login') toast(m[e.message] || e.message || '失败了', 3000);
   } finally { btn.disabled = false; btn.textContent = t0; }
@@ -856,6 +864,11 @@ async function showBlocks() {
   };
   try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
 }
+// 定时发布
+const toLocalInput = t => { if (!t) return ''; const d = new Date(t); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const fromLocalInput = v => { if (!v) return 0; const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; };
+const fmtPub = t => { const d = new Date(t); const p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const isFuture = t => !!t && t > Date.now();
 // 原卡备份：作者下载自己卡的原始版本（没有锁、没有水印）
 function makeZip(files) { // [{name, data:Uint8Array}]，只打包不压缩
   const enc = new TextEncoder(), loc = [], cen = []; let off = 0;
@@ -912,6 +925,7 @@ function showBackup() {
 }
 // 更新日志（新的在前）
 const CHANGELOG = [
+  { v: '2.8', d: '2026-12-30', t: '定时发布', items: ['上传或编辑时可以设定发布时间', '到时间前卡不会出现在别人的首页，别人也不能下载、验证或输密码解锁', '你自己能在首页和「我的卡」看到它，会标出几月几日几点发布', '到时间自动公开，不用再操作'] },
   { v: '2.7', d: '2026-12-30', t: '原卡备份', items: ['「我的」里新增「原卡备份」', '每张卡都能下载原始版本：没有锁、没有水印，能直接导入酒馆', '外置世界书会和卡一起打包', '一键把所有卡打包成一个压缩包下载，防止本地文件丢失'] },
   { v: '2.6', d: '2026-12-30', t: '页面整理', items: ['「我的」里的查二传、黑名单、使用说明改成单独页面，左上角返回，手机返回键也能退', '卡片编辑改成整页，内容多也好改', '新增「更新日志」，每次更新后第一次打开会提示这次改了什么', '使用说明按现在的功能重写'] },
   { v: '2.5', d: '2026-12-30', t: '内容加密和脚本自动更新', items: ['解锁后的人设、开场白、世界书正文都加密保存，钥匙只在解锁它的酒馆里；导出、倒卖出去打开都是空白', '聊天时才临时解密，生成完立刻清掉，人设和世界书照常生效', '卡内验证脚本会自动更新到最新版，以后加的新功能旧卡也能用上', '查二传结果显示昵称和 @用户名，并可一键拉黑', '新增黑名单页：查看、解除，也能手动输入 Discord ID 拉黑', '上传新版本时可以写更新说明，玩家收到更新提示时能看到'] },
