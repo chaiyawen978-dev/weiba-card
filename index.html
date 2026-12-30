@@ -393,7 +393,7 @@ async function openMine(c) {
     m.querySelector('#mClaims').innerHTML = cl.length ? cl.map(x => `<div class="claim2">
       <div class="cav" style="${x.avatar ? `background-image:url('${esc(x.avatar)}')` : ''}">${x.avatar ? '' : esc((x.nick || x.name || '?').trim().slice(0, 1))}</div>
       <div class="cinfo"><div class="cn">${esc(x.nick || x.name || '未知')}${x.username ? ` <small>@${esc(x.username)}</small>` : ''}</div>
-      <div class="cid">${x.user_id ? `ID ${esc(x.user_id)}` : '密码解锁'} · v${x.version} · ${x.type === 'file' ? '解锁版' : x.type === 'download' ? '下载' : '酒馆解锁'}</div></div>
+      <div class="cid">${x.user_id ? `ID ${esc(x.user_id)}` : '密码解锁'} · v${x.version} · ${x.type === 'file' ? '解锁版' : x.type === 'download' ? '下载带锁卡' : x.type === 'password' ? '密码解锁' : '酒馆解锁'}</div></div>
       <div class="ct">${fmtTime(x.at)}</div></div>`).join('') : '<div class="hint">还没有人领取</div>';
     m.querySelectorAll('.cid').forEach(el => el.onclick = () => { const id = (el.textContent.match(/ID (\d+)/) || [])[1]; if (id && navigator.clipboard) navigator.clipboard.writeText(id).then(() => toast('已复制 ID')); });
   } catch { m.querySelector('#mClaims').innerHTML = '<div class="hint">加载失败</div>'; }
