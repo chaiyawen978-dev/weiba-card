@@ -83,6 +83,7 @@ textarea.inp{min-height:70px;resize:vertical}
 .cinfo{flex:1;min-width:0}.cn{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cn small{color:#999;font-size:12px}
 .cid{font-size:11.5px;color:#aaa;margin-top:2px}.ct{font-size:11.5px;color:#aaa;flex:none}
 .cr{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}.cblk{font-size:12px;color:#e5484d;border:1px solid #f3c7c8;border-radius:999px;padding:2px 10px;cursor:pointer}.cblk.on{color:#999;border-color:#ddd}
+.hist{display:flex;align-items:baseline;gap:8px;padding:9px 0;border-bottom:1px solid #f4f4f6;font-size:13.5px}.hist b{font-weight:600;flex:none}.hist .hd{color:#aaa;font-size:12px;flex:none}.hist .hn{color:#555;flex:1;min-width:0;word-break:break-word}.hist .hs{color:#aaa;font-size:11.5px;margin-top:2px}
 .cpick .del{color:#e5484d;font-size:14px;background:#fdeeee;border-radius:10px;padding:8px 14px;margin:-6px 0}
 .cpick .del.set{color:#5865F2;background:#eef0ff;margin-right:6px}
 #tsub{cursor:pointer}
@@ -96,6 +97,9 @@ textarea.inp{min-height:70px;resize:vertical}
 .sub .shd b{font-size:17px;font-weight:700}.sub .back{width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1;color:#333;cursor:pointer}
 .sub .sbody{padding-top:14px;max-width:560px;margin:0 auto}
 @keyframes slin{from{transform:translateX(30%);opacity:.4}to{transform:none;opacity:1}}
+.cl{border:1px solid #f0f0f0;border-radius:16px;padding:14px 16px;margin-bottom:12px}.cl.now{border-color:#c9cdfa;background:#f7f8ff}
+.cl .ch{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}.cl .cv{font-weight:700;font-size:16px}.cl .cd{color:#aaa;font-size:12.5px}.cl .ct2{margin-left:auto;font-size:11.5px;color:#5b63e8;background:#eceefe;border-radius:999px;padding:2px 8px}
+.cl .cti{font-size:14px;color:#333;margin:2px 0 6px}.cl ul{margin:0;padding-left:18px;color:#555;font-size:13.5px;line-height:1.7}
 .sheet .bar{width:36px;height:4px;border-radius:2px;background:#e5e5e5;margin:0 auto 14px}
 .sheet .big{width:150px;aspect-ratio:3/4;border-radius:16px;background:#f4f4f6 center/cover no-repeat;margin:4px auto 0}
 .sheet h2{text-align:center;margin:14px 0 2px;font-size:19px}
@@ -173,6 +177,7 @@ textarea.inp{min-height:70px;resize:vertical}
     <div class="item" onclick="showTrace()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
     <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
+    <div class="item" onclick="showLog()"><span>更新日志</span><span id="logV" style="color:#aaa;font-size:13px">›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
     <div class="item red" onclick="logout()"><span>退出登录</span><span></span></div>
   </div>
@@ -203,6 +208,7 @@ async function api(path, opt = {}) {
   if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || 'error'), { j, status: r.status });
   return j;
 }
+const fmtDate = t => { const d = new Date(typeof t === 'number' ? t : Date.parse(t)); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const fmtTime = t => { const d = new Date(typeof t === 'number' ? t : Date.parse(t)); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 
 // ───────── 登录 ─────────
@@ -388,7 +394,17 @@ function openCard(c) {
     ${c.has_pw ? '<input class="inp" id="ulPw" type="password" placeholder="输入作者给的密码" style="width:220px;margin-top:14px;text-align:center" autocomplete="off">' : ''}
     <button class="pill ghost" onclick="dlUnlocked('${esc(c.id)}','${esc(c.name)}',${c.has_pw ? 1 : 0},this,${!c.mine && !c.site_ok && c.guilds.length ? 1 : 0})">解锁并下载（小手机用）</button></div>
     ${c.guilds.length ? `<div class="hint" style="text-align:center">${c.guilds.length > 1 ? '任一社区成员可解锁：' : '验证社区：'}${c.guilds.map(esc).join('、')}${c.has_pw ? '，或输入密码' : ''}</div>` : ''}
-    <div class="hint" style="text-align:center">酒馆：导入带锁卡，允许酒馆助手运行卡内脚本，按提示解锁<br>小手机：直接导入解锁版。解锁版带有你账号的隐形水印，请勿外传</div>`);
+    <div class="hint" style="text-align:center">酒馆：导入带锁卡，允许酒馆助手运行卡内脚本，按提示解锁<br>小手机：直接导入解锁版。解锁版带有你账号的隐形水印，请勿外传</div>
+    <div class="lab">更新记录</div><div id="cHist"><div class="spin"></div></div>`);
+  loadHist(c.id, '#cHist', 5);
+}
+async function loadHist(id, sel, limit) {
+  const box = document.querySelector(sel); if (!box) return;
+  try {
+    const h = (await api(`/api/history?id=${encodeURIComponent(id)}`)).history || [];
+    const meta = x.sum ? `人设 ${x.sum.chars} 字 · 开场白 ${x.sum.greetings} 个 · 世界书 ${x.sum.worlds} 条` + (x.sum.regex ? ` · 正则 ${x.sum.regex}` : '') + (x.sum.scripts ? ` · 脚本 ${x.sum.scripts}` : '') : '';
+    box.innerHTML = h.length ? h.slice(0, limit || 60).map(x => `<div class="hist"><b>v${x.v}</b><span class="hd">${fmtDate(x.at)}</span><div class="hn">${esc(x.notes || '内容更新')}${meta ? `<div class="hs">${esc(meta)}</div>` : ''}</div></div>`).join('') : '<div class="hint">还没有更新记录</div>';
+  } catch { box.innerHTML = '<div class="hint">加载失败</div>'; }
 }
 
 // ───────── 我的卡 ─────────
@@ -524,6 +540,7 @@ async function openMine(c) {
       <button class="pill ghost" id="mUp">上传新版本</button>
       <button class="pill ghost" id="mDel" style="color:#e5484d">删除这张卡</button>
     </div>
+    <div class="lab">更新记录</div><div id="mHist"><div class="spin"></div></div>
     <div class="lab">领取记录</div><div id="mClaims"><div class="spin"></div></div>`);
   m.querySelector('#mUp').onclick = () => { m.remove(); startUpdate(c); };
   m.querySelector('#mEd').onclick = () => { m.remove(); editCard(c); };
@@ -531,6 +548,7 @@ async function openMine(c) {
     if (!confirm(`删除「${c.name}」？已发出去的带锁卡将无法再解锁。`)) return;
     try { await api(`/api/cards?id=${encodeURIComponent(c.id)}`, { method: 'DELETE' }); m.remove(); toast('已删除'); loadMine(); } catch { toast('删除失败'); }
   };
+  loadHist(c.id, '#mHist', 60);
   try {
     const cl = (await api(`/api/claims?id=${encodeURIComponent(c.id)}`)).claims;
     m.querySelector('#mClaims').innerHTML = cl.length ? cl.map(x => `<div class="claim2">
@@ -837,6 +855,38 @@ async function showBlocks() {
   };
   try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
 }
+// 更新日志（新的在前）
+const CHANGELOG = [
+  { v: '2.6', d: '2026-12-30', t: '页面整理', items: ['「我的」里的查二传、黑名单、使用说明改成单独页面，左上角返回，手机返回键也能退', '卡片编辑改成整页，内容多也好改', '新增「更新日志」，每次更新后第一次打开会提示这次改了什么', '使用说明按现在的功能重写'] },
+  { v: '2.5', d: '2026-12-30', t: '内容加密和脚本自动更新', items: ['解锁后的人设、开场白、世界书正文都加密保存，钥匙只在解锁它的酒馆里；导出、倒卖出去打开都是空白', '聊天时才临时解密，生成完立刻清掉，人设和世界书照常生效', '卡内验证脚本会自动更新到最新版，以后加的新功能旧卡也能用上', '查二传结果显示昵称和 @用户名，并可一键拉黑', '新增黑名单页：查看、解除，也能手动输入 Discord ID 拉黑', '上传新版本时可以写更新说明，玩家收到更新提示时能看到'] },
+  { v: '2.4', d: '2026-12-30', t: '卡片编辑', items: ['不用重新开卡，直接在「我的卡」里编辑', '名字、封面、简介、人设、性格、场景、开场白、备选开场白、对话示例、系统提示、作者备注都能改', '世界书每一条都能改名、改关键词、改正文，也能增删', '解锁方式可以随时增删社区、加密码或改密码', '只改简介和解锁方式不升版本；改了内容会升一版，玩家收到更新提示'] },
+  { v: '2.3', d: '2026-12-30', t: '作者拉黑', items: ['领取记录里每个人旁边都能拉黑，作者自己那条不显示', '被拉黑的人不能再解锁或下载你的任何卡，提示「作者已停止向你提供这张卡」', '已经解锁的卡每次打开都会核对，被拉黑就变回空壳', '修复：同一个验证链接打开两次会显示「这次验证已失效」'] },
+  { v: '2.2', d: '2026-12-30', t: '新图标和开屏', items: ['换成新的小脸图标，重绘成高清版', '打开时有开屏页', '添加到主屏幕的图标同步更新'] },
+  { v: '2.1', d: '2026-12-30', t: '领取记录升级', items: ['领取记录显示玩家在社区里的头像和昵称，没设置的用 Discord 账号头像', '早期没存头像的记录自动补上', '领取只算真正在酒馆或小手机解锁的，单纯下载带锁卡不算', '清掉了测试时留下的记录'] },
+  { v: '2.0', d: '2026-12-30', t: '换新服务器', items: ['后端搬到新服务器，所有卡、领取记录和社区设置都已迁移', '以后只通过 GitHub 更新，自动部署', '登录更稳定，修复 Discord 偶尔没响应的问题', '之前下载的带锁卡请重新下载一次'] },
+  { v: '1.8', d: '2026-12-30', t: '领取详情和脚本保留', items: ['领取记录显示头像、名字、@用户名、Discord ID（点一下复制）和领取方式', '修复：解锁后作者卡里原有的酒馆助手脚本消失', '下载带锁卡时自动换成最新的验证脚本'] },
+  { v: '1.7', d: '2026-12-30', t: '单卡解锁链接', items: ['别的社区的成员点卡片链接，也能验证自己社区的身份组后解锁这一张卡', '通过单卡链接进来的人只能看到和下载这一张'] },
+  { v: '1.6', d: '2026-12-30', t: '多社区', items: ['支持尾巴镇、旅程、类脑、多林国多个社区', '作者可以同时选多个社区和密码，玩家满足任意一个就能解锁', '多个社区时玩家先选用哪个社区验证', '首页可以按社区筛选', '必须验证身份组，只在社区里不算'] },
+  { v: '1.5', d: '2026-12-30', t: '小手机支持', items: ['小手机不能运行卡内脚本，带锁卡里附上卡锁链接', '在卡锁验证后下载解锁版，直接导入小手机就能用', '解锁版带有领取人的隐形水印'] },
+  { v: '1.4', d: '2026-12-30', t: '换到 GitHub 和保护创作者', items: ['网站搬到 GitHub，去掉了强制显示的浮窗', '可以添加到手机主屏幕，像 App 一样打开', '每次下载的带锁卡也带下载人的隐形水印', '首页和卡片详情不显示作者名，保护创作者'] },
+  { v: '1.3', d: '2026-12-30', t: '作者网站', items: ['作者自己上传角色卡，选择解锁方式，一键生成带锁卡', '新增密码解锁', '生成的卡自动出现在首页，玩家可以直接下载', '「我的卡」里能看到每张卡的领取情况'] },
+  { v: '1.2', d: '2026-12-30', t: '防二传', items: ['每次领取都会在卡里藏一个只属于这个人的隐形水印', '新增「查二传」：把流出来的卡丢进来就能查到是谁领的', '解锁后的卡只认解锁它的那个酒馆，导出给别人打开会变回空壳'] },
+  { v: '1.1', d: '2026-12-30', t: '验证界面', items: ['验证弹窗改成卡匣登录页的样式', '弹窗写明要验证哪个社区', '验证失败会提示原因，并能直接打开社区去完成验证'] },
+  { v: '1.0', d: '2026-12-30', t: '卡锁上线', items: ['角色卡加锁：发出去的只是空壳，没有人设、开场白和世界书', '导入酒馆后用 Discord 验证社区身份组，通过才解锁', '解锁后重启酒馆不用再验证', '重复导入同一张卡会提示切到已解锁的那张', '作者发新版本时玩家收到更新提示，旧版自动备份'] },
+];
+const fmtDay = d => { const [y, m, dd] = d.split('-').map(Number); return `${y}年${m}月${dd}日`; };
+const logCard = (x, now) => `<div class="cl${now ? ' now' : ''}"><div class="ch"><span class="cv">v${x.v}</span><span class="cd">${fmtDay(x.d)}</span>${now ? '<span class="ct2">本次更新</span>' : ''}</div><div class="cti">${esc(x.t)}</div><ul>${x.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+function showLog() { subpage('更新日志', CHANGELOG.map((x, i) => logCard(x, i === 0)).join('')); }
+// 更新后第一次打开：提示这次改了什么
+function maybeShowNews() {
+  const v = CHANGELOG[0].v, seen = localStorage.getItem('wb_log');
+  const lv = document.getElementById('logV'); if (lv) lv.textContent = `v${v} ›`;
+  if (seen === v) return;
+  localStorage.setItem('wb_log', v);
+  const m = sheet(`<h2>本次更新</h2>${logCard(CHANGELOG[0], true)}<div class="center"><button class="pill" id="newsOk">知道了</button><button class="pill ghost" id="newsAll">看全部更新</button></div>`);
+  m.querySelector('#newsOk').onclick = () => m.remove();
+  m.querySelector('#newsAll').onclick = () => { m.remove(); showLog(); };
+}
 function showHelp() {
   subpage('使用说明', `<div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选解锁方式：一个或多个社区的身份组，或者密码，满足任一就能解锁。
 2. 带锁卡会自动下载，同时出现在首页。发出去的只是空壳，里面没有人设、开场白和世界书。
@@ -845,7 +895,7 @@ function showHelp() {
 5. 每次领取都带隐形水印。看到被倒卖的卡，用「查二传」能查出是谁领的，并一键拉黑；被拉黑的人不能再解锁，已解锁的打开也会失效。
 6. 在「我的卡」点「编辑」可以改名字、封面、人设、开场白、世界书和解锁方式；改了内容会升一个版本，玩家打开时收到更新提示。</div>`);
 }
-boot().finally(() => window.__hideSplash());
+boot().finally(() => { window.__hideSplash(); if (ME) setTimeout(maybeShowNews, 1000); });
 </script>
 </body>
 </html>
