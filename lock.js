@@ -1,0 +1,542 @@
+// DC 卡锁 · 卡内验证脚本（随卡嵌入，由酒馆助手运行）
+// 壳卡：弹窗 → Discord 社区验证 → 从后端领取完整内容 → 用酒馆自己的接口写回本地 → 变成完整卡。
+// 已解锁：只在有新版本时提示更新。
+(() => {
+  const W = window.parent && window.parent !== window ? window.parent : window;
+  const D = W.document;
+  const ST = () => W.SillyTavern.getContext();
+  const MODULE = 'dc_card_lock';
+  const UNSET = '__@@UNSET@@__';
+  const NONCE_RE = /^[a-f0-9]{32,64}$/;
+  const CARD_RE = /^[A-Za-z0-9_-]{4,64}$/;
+  const POLL_MS = 2000;
+  const WAIT_MAX_MS = 10 * 60 * 1000;
+  W.__dcclPrompted = W.__dcclPrompted || {};
+
+  // ───────── 酒馆接口 ─────────
+  const post = (url, body) => fetch(url, { method: 'POST', headers: ST().getRequestHeaders(), body: JSON.stringify(body) });
+  async function getCharacter(avatar) {
+    const r = await post('/api/characters/get', { avatar_url: avatar });
+    if (!r.ok) return null;
+    try { return await r.json(); } catch { return null; }
+  }
+  async function getWorld(name) {
+    const r = await post('/api/worldinfo/get', { name });
+    if (!r.ok) return null;
+    try { const j = await r.json(); return j && j.entries ? j : null; } catch { return null; }
+  }
+  // /get 对不存在的文件也返回空壳，所以存在与否看 /list
+  async function worldNames() {
+    const r = await post('/api/worldinfo/list', {});
+    if (!r.ok) return null;
+    try { return new Set((await r.json()).map(x => x.file_id)); } catch { return null; }
+  }
+  const cleanName = n => String(n || '世界书').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim().slice(0, 100) || '世界书';
+
+  // 优先用原名（和酒馆原生导入一致）；原名已被别的世界书占用时才加后缀，绝不覆盖别人的世界书
+  async function pickWorldName(name, cardId) {
+    const names = await worldNames();
+    const base = cleanName(name);
+    const candidates = [base, `${base}__${cardId}`];
+    for (let i = 2; i < 30; i++) candidates.push(`${base}__${cardId}_${i}`);
+    for (const c of candidates) {
+      const exists = names ? names.has(c) : Object.keys((await getWorld(c) || { entries: {} }).entries).length > 0;
+      if (!exists) return c;
+      const w = await getWorld(c);
+      if (w && w.dc_lock_owner === cardId) return c;
+    }
+    throw new Error('世界书重名太多');
+  }
+  async function writeWorld(name, data, cardId) {
+    const r = await post('/api/worldinfo/edit', { name, data: { ...data, dc_lock_owner: cardId } });
+    if (!r.ok) throw new Error(`写入世界书失败（${r.status}）`);
+    const back = await getWorld(name);
+    if (!back) throw new Error('世界书写入后读不到');
+    if (Object.keys(data.entries || {}).length !== Object.keys(back.entries || {}).length) throw new Error('世界书条目数对不上');
+  }
+
+  async function backup(avatar, cardId, oldVersion) {
+    const ch = await getCharacter(avatar);
+    if (!ch) return;
+    const worlds = [];
+    const wn = ch.data && ch.data.extensions && ch.data.extensions.world;
+    if (wn) { const w = await getWorld(wn); if (w) worlds.push({ name: wn, data: w }); }
+    const payload = JSON.stringify({ card: ch, worlds, backed_up_at: new Date().toISOString() });
+    const b64 = btoa(unescape(encodeURIComponent(payload)));
+    const r = await post('/api/files/upload', { name: `dc-card-lock_${cardId}_v${oldVersion}_${Date.now()}.json`, data: b64 });
+    if (!r.ok) throw new Error('备份旧版失败，已停止更新');
+  }
+
+  const STR_FIELDS = { description: '', personality: '', scenario: '', first_mes: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '' };
+
+  async function writeUnlocked(avatar, payload, lock, selfScript) {
+    const { card_id: cardId, version, data, worlds } = payload;
+
+    // 1. 世界书：外置的逐本写入；内嵌的按酒馆原生「导入卡内世界书」方式转成一本
+    const written = [];
+    for (const w of worlds || []) {
+      const name = await pickWorldName(w.name, cardId);
+      await writeWorld(name, w.data, cardId);
+      written.push(name);
+    }
+    let embedded = null;
+    const book = data.character_book;
+    if (book && Array.isArray(book.entries) && book.entries.length && typeof ST().convertCharacterBook === 'function') {
+      embedded = await pickWorldName(book.name || `${data.name || '角色'}的世界书`, cardId);
+      await writeWorld(embedded, ST().convertCharacterBook(book), cardId);
+    }
+    const primary = written[0] || embedded;
+    const extra = [...written.slice(1), ...(written.length && embedded ? [embedded] : [])];
+
+    // 2. 先清掉要替换的字段（酒馆合并时对象会深合并，先清空防止残留）
+    const clear = { avatar, data: { character_book: UNSET, extensions: { regex_scripts: UNSET, tavern_helper: UNSET } } };
+    for (const k of new Set([...Object.keys(data), ...Object.keys(STR_FIELDS), 'alternate_greetings'])) {
+      if (k === 'extensions' || k === 'name') continue;
+      clear.data[k] = UNSET;
+    }
+    let r = await post('/api/characters/merge-attributes', clear);
+    if (!r.ok) throw new Error(r.status === 404 ? '酒馆版本太旧，不支持写入接口' : `写入角色卡失败（${r.status}）`);
+
+    // 3. 写入完整内容。原有的酒馆助手脚本原样恢复，本验证脚本留在最后（用于以后检查新版本）
+    const ext = JSON.parse(JSON.stringify(data.extensions || {}));
+    delete ext.dc_lock;
+    if (primary) ext.world = primary; else delete ext.world;
+    const th = ext.tavern_helper && typeof ext.tavern_helper === 'object' ? ext.tavern_helper : { scripts: [], variables: {} };
+    th.scripts = (Array.isArray(th.scripts) ? th.scripts : []).filter(s => !(s && s.id === selfScript.id));
+    th.scripts.push(selfScript);
+    ext.tavern_helper = th;
+    ext.dc_lock = { ...lock, shell: false, unlocked_version: version, unlocked_at: Date.now(), bind: await bindHash(cardId) };
+
+    const update = {
+      avatar,
+      name: data.name,
+      description: data.description ?? '', personality: data.personality ?? '', scenario: data.scenario ?? '',
+      first_mes: data.first_mes ?? '', mes_example: data.mes_example ?? '',
+      creatorcomment: data.creator_notes ?? '',
+      tags: Array.isArray(data.tags) ? data.tags : [],
+      data: { ...STR_FIELDS, alternate_greetings: [], ...data, extensions: ext },
+    };
+    if (!data.name) { delete update.name; delete update.data.name; }
+    r = await post('/api/characters/merge-attributes', update);
+    if (!r.ok) {
+      let msg = ''; try { msg = (await r.json()).error || ''; } catch { /* */ }
+      throw new Error(`写入角色卡失败（${r.status}${msg ? '：' + msg : ''}）`);
+    }
+
+    // 4. 读回核对
+    const back = await getCharacter(avatar);
+    if (!back || !back.data) throw new Error('写入后读不到角色卡');
+    for (const k of Object.keys(STR_FIELDS)) {
+      if (k in data && (back.data[k] ?? '') !== (data[k] ?? '')) throw new Error(`字段 ${k} 写入后不一致`);
+    }
+    if ((data.alternate_greetings || []).length !== (back.data.alternate_greetings || []).length) throw new Error('开场白数量不一致');
+    if (book && ((back.data.character_book || {}).entries || []).length !== (book.entries || []).length) throw new Error('内嵌世界书条目数不一致');
+    const be = back.data.extensions || {};
+    if (((data.extensions || {}).regex_scripts || []).length !== (be.regex_scripts || []).length) throw new Error('正则数量不一致');
+    if (primary && be.world !== primary) throw new Error('世界书绑定失败');
+    if (!be.dc_lock || be.dc_lock.shell !== false || be.dc_lock.unlocked_version !== version) throw new Error('解锁标记写入失败');
+    return { world: primary, extra };
+  }
+
+  // 其余世界书用酒馆原生的「角色附加世界书」绑定（在酒馆主页面的模块实例里改）
+  async function bindExtraWorlds(avatar, names) {
+    if (!names || !names.length) return;
+    try {
+      const { world_info } = await W.Function('return import("/scripts/world-info.js")')();
+      const key = avatar.replace(/\.png$/i, '');
+      const lore = world_info.charLore ?? [];
+      const i = lore.findIndex(e => e.name === key);
+      const next = [...new Set([...(i >= 0 ? lore[i].extraBooks || [] : []), ...names])];
+      if (i >= 0) lore[i] = { ...lore[i], extraBooks: next }; else lore.push({ name: key, extraBooks: next });
+      world_info.charLore = lore;
+      ST().saveSettingsDebounced();
+    } catch (e) { console.warn('[dc-card-lock] 附加世界书绑定失败', e); }
+  }
+
+  // ───────── 本地索引（只是索引，真正的解锁状态看卡里有没有内容） ─────────
+  function settings() {
+    const es = ST().extensionSettings;
+    es[MODULE] = es[MODULE] || { unlocked: {} };
+    es[MODULE].unlocked = es[MODULE].unlocked || {};
+    return es[MODULE];
+  }
+  function remember(cardId, avatar) {
+    const s = settings();
+    s.unlocked[cardId] = [...new Set([...(s.unlocked[cardId] || []), avatar])];
+    ST().saveSettingsDebounced();
+  }
+  async function findUnlockedCopy(cardId, except) {
+    for (const av of settings().unlocked[cardId] || []) {
+      if (av === except) continue;
+      const ch = await getCharacter(av);
+      const dl = ch && ch.data && ch.data.extensions && ch.data.extensions.dc_lock;
+      if (dl && dl.card_id === cardId && dl.shell === false) return av;
+    }
+    return null;
+  }
+
+  // ───────── 绑定本机酒馆：解锁后的卡只认这台酒馆，导出给别人打开会变回空壳 ─────────
+  async function installId() {
+    const s = settings();
+    if (!s.install) {
+      const a = new Uint8Array(16); crypto.getRandomValues(a);
+      s.install = [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+      const c = ST();
+      if (typeof c.saveSettings === 'function') { try { await c.saveSettings(); } catch { c.saveSettingsDebounced(); } }
+      else c.saveSettingsDebounced();
+    }
+    return s.install;
+  }
+  async function bindHash(cardId) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`dccl:${await installId()}:${cardId}`));
+    return [...new Uint8Array(buf)].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const LOCK_TEXT = '这张卡需要 Discord 社区验证后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示验证。';
+  // 把卡变回空壳（别人的酒馆里打开时）
+  async function relock(card) {
+    const full = await getCharacter(card.avatar);
+    if (!full || !full.data) return;
+    const ext = full.data.extensions || {};
+    const wn = ext.world;
+    const bookName = full.data.character_book && full.data.character_book.name;
+    const clear = { avatar: card.avatar, data: { character_book: UNSET, alternate_greetings: UNSET, extensions: { regex_scripts: UNSET, tavern_helper: UNSET, depth_prompt: UNSET, world: UNSET } } };
+    for (const k of Object.keys(STR_FIELDS)) clear.data[k] = UNSET;
+    await post('/api/characters/merge-attributes', clear);
+    const lock = { ...card.lock, shell: true };
+    delete lock.bind; delete lock.unlocked_version; delete lock.unlocked_at;
+    await post('/api/characters/merge-attributes', {
+      avatar: card.avatar,
+      description: LOCK_TEXT, personality: '', scenario: '', first_mes: LOCK_TEXT, mes_example: '',
+      data: { ...STR_FIELDS, description: LOCK_TEXT, first_mes: LOCK_TEXT, creator_notes: full.data.creator_notes || '', alternate_greetings: [],
+        extensions: { dc_lock: lock, tavern_helper: { scripts: card.self ? [card.self] : [], variables: {} } } },
+    });
+    // 删掉这张卡带进来的世界书
+    if (wn && (wn === bookName || wn.startsWith(cleanName(bookName || '') + '__'))) {
+      try { await post('/api/worldinfo/delete', { name: wn }); } catch { /* */ }
+    }
+    const c = ST();
+    if (typeof c.updateWorldInfoList === 'function') await c.updateWorldInfoList();
+    await c.getCharacters();
+    const chat = c.chat;
+    if (String(c.characterId) === String(card.id) && Array.isArray(chat) && chat.length >= 1 && !chat[0].is_user) {
+      chat[0].mes = LOCK_TEXT; chat[0].swipes = [LOCK_TEXT]; chat[0].swipe_id = 0; chat[0].swipe_info = [{}];
+      if (chat.length === 1) await c.saveChat();
+    }
+  }
+
+  // ───────── 弹窗（画在酒馆主页面上，样式照卡匣的登录页） ─────────
+  let CUR = { avatar: '', name: '', guild: '' };
+  const G = () => (CUR.guild ? `「${CUR.guild}」` : '社区');
+  function injectStyle() {
+    if (D.getElementById('dccl-style')) return;
+    const st = D.createElement('style');
+    st.id = 'dccl-style';
+    st.textContent = `
+.dccl-mask{position:fixed!important;top:0!important;left:0!important;right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;height:100dvh!important;margin:0!important;z-index:2147483000!important;background:#fff!important;display:flex!important;align-items:center;justify-content:center;padding:0 40px 12vh;box-sizing:border-box;animation:dccl-in .3s ease}
+@keyframes dccl-in{from{opacity:0}to{opacity:1}}
+.dccl-mask *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif!important;text-shadow:none!important}
+.dccl-box{width:100%;max-width:280px;display:flex;flex-direction:column;align-items:center;text-align:center;color:#111}
+.dccl-ic{width:76px;height:76px;border-radius:19px;box-shadow:0 6px 20px rgba(0,0,0,.08);object-fit:cover;background:#f2f2f4;display:flex;align-items:center;justify-content:center;font-size:30px;color:#c4c4c8;overflow:hidden}
+.dccl-ic img{width:100%;height:100%;object-fit:cover;display:block}
+.dccl-name{font-size:15px;color:#9a9a9a;letter-spacing:3px;margin:14px 0 36px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dccl-title{font-size:15px;color:#111;font-weight:500;line-height:1.5}
+.dccl-title.err{color:#e5484d}
+.dccl-title.ok{color:#111}
+.dccl-body{margin-top:8px;font-size:12.5px;line-height:1.7;color:#999;white-space:pre-wrap}
+.dccl-btns{width:100%;display:flex;flex-direction:column;align-items:center;margin-top:22px}
+.dccl-btn{all:unset;cursor:pointer;display:flex!important;align-items:center;justify-content:center;width:220px;height:46px;border-radius:23px;font-size:15px!important;font-weight:600;background:#5865F2!important;color:#fff!important;text-decoration:none!important}
+.dccl-btn:active{opacity:.85}
+.dccl-btn+.dccl-btn{margin-top:10px}
+.dccl-in{all:unset;box-sizing:border-box;width:220px;height:44px;border-radius:22px;background:#f3f3f5;padding:0 18px;font-size:15px;color:#111;text-align:center;margin:22px 0 -8px}
+.dccl-btn.dccl-sub{background:transparent!important;color:#999!important;font-weight:400;font-size:13px!important;height:34px;width:auto;padding:0 12px}
+.dccl-btn.dccl-sub2{background:#f2f2f4!important;color:#111!important}
+.dccl-spin{width:18px;height:18px;margin-top:20px;border:2px solid #e4e4e7;border-top-color:#5865F2;border-radius:50%;animation:dccl-r .8s linear infinite}
+@keyframes dccl-r{to{transform:rotate(360deg)}}`;
+    D.head.appendChild(st);
+  }
+  const closeModal = () => D.querySelector('.dccl-mask')?.remove();
+  // buttons: [{ text, primary, sub, href, onClick, close }]；close=true 的按钮在主页面里直接关闭，脚本被重载也能点
+  // tone: 'err' 标题红色；busy: 显示转圈
+  function modal({ title, body, buttons = [], tone = '', busy = false, input = false }) {
+    injectStyle();
+    closeModal();
+    const mask = D.createElement('div');
+    mask.className = 'dccl-mask';
+    mask.innerHTML = '<div class="dccl-box" role="dialog" aria-modal="true"><div class="dccl-ic"></div><div class="dccl-name"></div><div class="dccl-title"></div><div class="dccl-body"></div><div class="dccl-btns"></div></div>';
+    const ic = mask.querySelector('.dccl-ic');
+    if (CUR.avatar) {
+      const img = D.createElement('img');
+      img.alt = '';
+      img.src = `/thumbnail?type=avatar&file=${encodeURIComponent(CUR.avatar)}`;
+      img.onerror = () => { img.remove(); ic.textContent = (CUR.name || '·').slice(0, 1); };
+      ic.appendChild(img);
+    } else ic.textContent = (CUR.name || '·').slice(0, 1);
+    mask.querySelector('.dccl-name').textContent = CUR.name || '';
+    const t = mask.querySelector('.dccl-title');
+    if (title) t.textContent = title; else t.remove();
+    if (tone && title) t.classList.add(tone);
+    const bd = mask.querySelector('.dccl-body');
+    if (body) bd.textContent = body; else bd.remove();
+    const row = mask.querySelector('.dccl-btns');
+    if (input) {
+      const inp = D.createElement('input');
+      inp.className = 'dccl-in'; inp.type = 'password'; inp.placeholder = '输入密码'; inp.autocomplete = 'off';
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = buttons.find(x => x.primary && x.onClick); if (b) b.onClick(e); } });
+      row.before(inp);
+      setTimeout(() => inp.focus(), 50);
+    }
+    if (busy) { const sp = D.createElement('div'); sp.className = 'dccl-spin'; row.appendChild(sp); }
+    for (const b of buttons) {
+      const el = D.createElement(b.href ? 'a' : 'div');
+      el.className = 'dccl-btn' + (b.primary ? '' : b.alt ? ' dccl-sub2' : ' dccl-sub');
+      el.setAttribute('role', 'button');
+      el.textContent = b.text;
+      if (b.href) { el.href = b.href; el.target = '_blank'; el.rel = 'noopener'; }
+      if (b.close) el.setAttribute('onclick', "this.closest('.dccl-mask').remove()");
+      else if (b.onClick) el.addEventListener('click', e => b.onClick(e));
+      row.appendChild(el);
+    }
+    D.body.appendChild(mask);
+  }
+  const REASON = {
+    get not_member() { return [`你还不是${G()}的成员`, `这张卡只对${G()}社区成员开放`]; },
+    get pending() { return ['还差一步', `你已经在${G()}里了，但还没完成社区验证\n去社区完成验证后，再点一次「重新验证」`]; },
+    no_role: ['还差一步', `你在${G()}里了，但还没有「成员」身份组\n完成社区验证后再点一次「重新验证」`],
+    denied: ['已取消', '你取消了 Discord 授权。'],
+    error: ['Discord 暂时没有响应', '请稍后再试。'],
+    expired: ['这次验证已失效', '请重新验证。'],
+    timeout: ['等待超时', '没有收到验证结果，请重新验证。'],
+  };
+
+  // ───────── 读当前卡 ─────────
+  function validLock(dl) {
+    if (!dl || typeof dl !== 'object' || !CARD_RE.test(dl.card_id || '')) return null;
+    let u; try { u = new URL(dl.server); } catch { return null; }
+    if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) return null;
+    return { ...dl, server: u.origin };
+  }
+  async function currentCard() {
+    const c = ST();
+    if (c.groupId || c.characterId === undefined || c.characterId === null) return null;
+    const ch = c.characters[c.characterId];
+    if (!ch || !ch.avatar) return null;
+    const full = await getCharacter(ch.avatar);
+    if (!full || !full.data) return null;
+    const lock = validLock(full.data.extensions && full.data.extensions.dc_lock);
+    if (!lock) return null;
+    const scripts = (((full.data.extensions || {}).tavern_helper || {}).scripts) || [];
+    const self = scripts.find(s => s && s.dc_card_lock) || scripts.find(s => s && /DC 卡锁/.test(s.name || ''));
+    return { id: c.characterId, avatar: ch.avatar, name: full.name || ch.name, lock, self };
+  }
+
+  // ───────── 验证流程 ─────────
+  function newNonce() { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, '0')).join(''); }
+
+  function waitResult(server, nonce, isCancelled) {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = v => { if (done) return; done = true; W.removeEventListener('message', onMsg); clearInterval(timer); resolve(v); };
+      const onMsg = e => {
+        if (e.origin !== server) return;
+        const d = e.data;
+        if (!d || d.source !== 'dc-card-lock' || d.nonce !== nonce) return;
+        if (d.status === 'verified' && d.ticket) finish({ status: 'verified', ticket: d.ticket });
+        else if (d.status !== 'verified') finish({ status: 'failed', reason: d.status });
+      };
+      W.addEventListener('message', onMsg);
+      const t0 = Date.now();
+      const timer = setInterval(async () => {
+        if (isCancelled()) return finish({ status: 'cancelled' });
+        if (Date.now() - t0 > WAIT_MAX_MS) return finish({ status: 'failed', reason: 'timeout' });
+        try {
+          const j = await (await fetch(`${server}/status?nonce=${nonce}`, { cache: 'no-store' })).json();
+          if (j.status === 'verified' && j.ticket) finish({ status: 'verified', ticket: j.ticket });
+          else if (j.status === 'failed') finish({ status: 'failed', reason: j.reason });
+          else if (j.status === 'expired' || j.status === 'claimed') finish({ status: 'failed', reason: 'expired' });
+        } catch { /* 网络抖动，下次再查 */ }
+      }, POLL_MS);
+    });
+  }
+
+  async function claim(server, nonce, ticket, cardId) {
+    const r = await fetch(`${server}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce, ticket, card: cardId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error === 'already_claimed' ? '这次验证已经领取过了' : '领取内容失败');
+    if (j.card_id !== cardId || !j.data) throw new Error('领取到的内容不对');
+    return j;
+  }
+
+  async function refreshAfterWrite(card, payload) {
+    const c = ST();
+    if (typeof c.updateWorldInfoList === 'function') await c.updateWorldInfoList();
+    await c.getCharacters();
+    const chat = c.chat;
+    if (String(c.characterId) === String(card.id) && Array.isArray(chat) && chat.length === 1 && !chat[0].is_user) {
+      const first = payload.data.first_mes || '';
+      const alts = Array.isArray(payload.data.alternate_greetings) ? payload.data.alternate_greetings : [];
+      chat[0].mes = first;
+      chat[0].swipes = [first, ...alts];
+      chat[0].swipe_id = 0;
+      chat[0].swipe_info = chat[0].swipes.map(() => ({}));
+      await c.saveChat();
+    }
+  }
+
+  function startVerify(card, isUpdate) {
+    const { lock } = card;
+    const nonce = newNonce();
+    const url = `${lock.server}/auth/start?card=${encodeURIComponent(lock.card_id)}&nonce=${nonce}`;
+    const win = W.open(url, 'dccl_auth', 'width=480,height=720');
+    let cancelled = false;
+    modal({
+      title: win ? '正在等待 Discord 验证…' : '请打开验证页面',
+      body: win ? '在新窗口里登录并授权，完成后会自动回来' : '浏览器拦住了新窗口',
+      busy: !!win,
+      buttons: [...(win ? [] : [{ text: '打开验证页面', primary: true, href: url }]), { text: '取消', onClick: () => { cancelled = true; closeModal(); } }],
+    });
+    W.__dcclBusy = true;
+    (async () => {
+      try {
+        const res = await waitResult(lock.server, nonce, () => cancelled);
+        if (cancelled || res.status === 'cancelled') return;
+        if (res.status !== 'verified') return showFail(card, res.reason, isUpdate);
+        modal({ title: '验证通过', body: '正在解锁…', busy: true });
+        const payload = await claim(lock.server, nonce, res.ticket, lock.card_id);
+        await applyPayload(card, payload, isUpdate);
+      } catch (e) {
+        console.error('[dc-card-lock]', e);
+        if (!cancelled) modal({ title: '没有完成', body: String(e.message || e), tone: 'err', buttons: [{ text: '重新验证', primary: true, onClick: () => startVerify(card, isUpdate) }, { text: '关闭', close: true }] });
+      } finally {
+        W.__dcclBusy = false;
+        try { if (win && !win.closed) win.close(); } catch { /* */ }
+      }
+    })();
+  }
+
+  // ───────── 密码锁 ─────────
+  const isPw = card => card.lock.lock_type === 'password';
+  function beginUnlock(card, isUpdate) { return isPw(card) ? askPassword(card, isUpdate) : startVerify(card, isUpdate); }
+  function askPassword(card, isUpdate, err, note) {
+    modal({ title: isUpdate ? '更新到新版' : '输入密码解锁', body: err || note || '密码由作者提供，输入一次就行', tone: err ? 'err' : '', input: true,
+      buttons: [{ text: '解锁', primary: true, onClick: () => submitPassword(card, isUpdate) }, { text: '暂不解锁', close: true }] });
+  }
+  async function submitPassword(card, isUpdate) {
+    const inp = D.querySelector('.dccl-mask .dccl-in');
+    const pw = inp ? inp.value : '';
+    if (!pw) return;
+    const { lock } = card;
+    modal({ title: '正在解锁…', body: '', busy: true });
+    W.__dcclBusy = true;
+    try {
+      const r = await fetch(`${lock.server}/claim-pw`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card: lock.card_id, password: pw }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) {
+        W.__dcclBusy = false;
+        return askPassword(card, isUpdate, j.error === 'wrong_password' ? '密码不对，再试一次' : j.error === 'too_many' ? '试太多次了，10 分钟后再来' : '暂时连不上，稍后再试');
+      }
+      if (j.card_id !== lock.card_id || !j.data) throw new Error('领取到的内容不对');
+      await applyPayload(card, j, isUpdate);
+    } catch (e) {
+      console.error('[dc-card-lock]', e);
+      modal({ title: '没有完成', body: String(e.message || e), tone: 'err', buttons: [{ text: '重试', primary: true, onClick: () => askPassword(card, isUpdate) }, { text: '关闭', close: true }] });
+    } finally { W.__dcclBusy = false; }
+  }
+  async function applyPayload(card, payload, isUpdate) {
+    const { lock } = card;
+    if (isUpdate) await backup(card.avatar, lock.card_id, lock.unlocked_version || 0);
+    const self = card.self ? JSON.parse(JSON.stringify(card.self)) : null;
+    if (!self) throw new Error('找不到验证脚本本身');
+    const w = await writeUnlocked(card.avatar, payload, { card_id: lock.card_id, server: lock.server, name: lock.name, guild_id: lock.guild_id, guild_name: lock.guild_name || '', lock_type: lock.lock_type || 'role' }, self);
+    await bindExtraWorlds(card.avatar, w.extra);
+    remember(lock.card_id, card.avatar);
+    W.__dcclPrompted[lock.card_id] = true;
+    modal({
+      title: isUpdate ? '已更新到新版' : '解锁成功',
+      body: isUpdate ? `已更新到 v${payload.version}，旧版已备份` : '以后打开不用再验证',
+      buttons: [{ text: '开始聊天', primary: true, close: true }],
+    });
+    W.__dcclBusy = false;
+    await refreshAfterWrite(card, payload);
+    if (typeof ST().reloadCurrentChat === 'function') await ST().reloadCurrentChat();
+  }
+  const lockTitle = card => isPw(card) ? '输入密码解锁' : `验证${G()}社区成员身份`;
+  const lockBtn = card => isPw(card) ? '输入密码' : '用 Discord 登录';
+
+  function showFail(card, reason, isUpdate) {
+    const [title, body] = REASON[reason] || REASON.error;
+    const buttons = [];
+    if (reason === 'pending' || reason === 'no_role') buttons.push({ text: '打开社区', primary: true, href: `https://discord.com/channels/${card.lock.guild_id}` });
+    buttons.push({ text: '重新验证', primary: reason !== 'pending' && reason !== 'no_role', alt: reason === 'pending' || reason === 'no_role', onClick: () => startVerify(card, isUpdate) });
+    buttons.push({ text: '关闭', close: true });
+    modal({ title, body, tone: 'err', buttons });
+  }
+
+  // ───────── 入口 ─────────
+  async function main() {
+    if (W.__dcclBusy) return;
+    let card; try { card = await currentCard(); } catch { return; }
+    if (!card) return;
+    const { lock } = card;
+    CUR = { avatar: card.avatar || '', name: card.name || lock.name || '', guild: lock.guild_name || '' };
+
+    if (lock.shell === false) {
+      const mine = await bindHash(lock.card_id);
+      if (lock.bind && lock.bind !== mine) {
+        // 别人导出的已解锁卡：变回空壳，要求在自己的酒馆里验证
+        W.__dcclBusy = true;
+        try { await relock(card); } finally { W.__dcclBusy = false; }
+        card.lock = { ...lock, shell: true };
+        if (isPw(card)) return askPassword(card, false, '', '这张卡不是在你的酒馆里解锁的\n输入密码就能用');
+        modal({
+          title: lockTitle(card),
+          body: '这张卡不是在你的酒馆里解锁的\n你自己解锁一次就能用',
+          buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, { text: '暂不解锁', close: true }],
+        });
+        return;
+      }
+      if (!lock.bind) {
+        // 旧版解锁的卡：补上本机绑定
+        try { await post('/api/characters/merge-attributes', { avatar: card.avatar, data: { extensions: { dc_lock: { ...lock, bind: mine } } } }); } catch { /* */ }
+      }
+      remember(lock.card_id, card.avatar);
+      if (W.__dcclPrompted[lock.card_id]) return;
+      W.__dcclPrompted[lock.card_id] = true;
+      try {
+        const r = await fetch(`${lock.server}/card/meta?card=${encodeURIComponent(lock.card_id)}`, { cache: 'no-store' });
+        if (!r.ok) return;
+        const meta = await r.json();
+        if (Number.isInteger(meta.version) && meta.version > (lock.unlocked_version || 0)) {
+          modal({
+            title: '这张卡有新版本',
+            body: `你的是 v${lock.unlocked_version}，最新是 v${meta.version}\n更新要再${isPw(card) ? '输一次密码' : '验证一次'}，旧版会先备份`,
+            buttons: [{ text: '更新', primary: true, onClick: () => beginUnlock(card, true) }, { text: '以后再说', close: true }],
+          });
+        }
+      } catch { /* 离线不打扰 */ }
+      return;
+    }
+
+    const copy = await findUnlockedCopy(lock.card_id, card.avatar);
+    if (copy) {
+      modal({
+        title: '你已经解锁过这张卡',
+        body: '已解锁的那张还在，切过去就能直接用',
+        buttons: [
+          { text: '切到已解锁的', primary: true, onClick: async () => { closeModal(); const c = ST(); const i = c.characters.findIndex(x => x.avatar === copy); if (i >= 0) await c.selectCharacterById(i); } },
+          { text: isPw(card) ? '重新解锁这张' : '重新验证这张', alt: true, onClick: () => beginUnlock(card, false) },
+          { text: '关闭', close: true },
+        ],
+      });
+      return;
+    }
+
+    if (isPw(card)) return askPassword(card, false);
+    modal({
+      title: lockTitle(card),
+      body: `只有${CUR.guild || '社区'}的成员可以解锁，验证一次就行`,
+      buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, { text: '暂不解锁', close: true }],
+    });
+  }
+
+  setTimeout(main, 600);
+})();
