@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>尾巴镇 · 社区验证</title><link rel="icon" href="icon.jpg">
+<style>
+html,body{margin:0;height:100%;background:#fff;color:#111;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+.ic{width:76px;height:76px;border-radius:22px;background:#f4f4f6 url(icon.jpg) center/cover;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.n{margin-top:12px;font-size:14px;color:#999;letter-spacing:4px}
+.t{margin-top:28px;font-size:16px;font-weight:500}.t.err{color:#e5484d}
+.s{margin-top:8px;font-size:12.5px;color:#999;white-space:pre-line;line-height:1.7}
+.b{display:flex;align-items:center;justify-content:center;width:220px;height:46px;border-radius:23px;background:#5865F2;color:#fff;font-size:15px;font-weight:600;text-decoration:none;margin-top:22px}
+.hide{display:none}
+</style></head><body>
+<div class="w"><div class="ic"></div><div class="n">尾 巴 镇</div><div class="t" id="t"></div><div class="s" id="s"></div>
+<a class="b hide" id="c" href="https://discord.com/channels/1379304008157499423" target="_blank" rel="noopener">打开社区</a></div>
+<script>
+const T = {
+  verified: ['验证通过', '回到酒馆就解锁好了，这个窗口会自动关闭'],
+  not_member: ['你还不是「尾巴镇」的成员', '这张卡只对尾巴镇社区成员开放'],
+  pending: ['还差一步', '你已经在尾巴镇里了，完成社区验证后\n回到酒馆再点一次「重新验证」'],
+  no_role: ['还差一步', '你在尾巴镇里了，但还没有「成员」身份组\n完成社区验证后回到酒馆再点一次「重新验证」'],
+  denied: ['已取消', '回到酒馆可以重新验证'],
+  expired: ['这次验证已失效', '回到酒馆重新验证'],
+  error: ['Discord 暂时没有响应', '稍后回到酒馆重新验证'],
+};
+const k = new URLSearchParams(location.search).get('s');
+const [a, b] = T[k] || T.error;
+document.getElementById('t').textContent = a; document.getElementById('s').textContent = b;
+if (k !== 'verified') document.getElementById('t').classList.add('err');
+if (k === 'pending' || k === 'no_role' || k === 'not_member') document.getElementById('c').classList.remove('hide');
+if (k === 'verified') setTimeout(() => { try { window.close(); } catch (e) {} }, 1500);
+</script></body></html>
