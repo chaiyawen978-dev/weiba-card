@@ -135,7 +135,7 @@
     if (((data.extensions || {}).regex_scripts || []).length !== (be.regex_scripts || []).length) throw new Error('正则数量不一致');
     if (primary && be.world !== primary) throw new Error('世界书绑定失败');
     if (!be.dc_lock || be.dc_lock.shell !== false || be.dc_lock.unlocked_version !== version) throw new Error('解锁标记写入失败');
-    return { world: primary, extra };
+    return { world: primary, extra, th };
   }
 
   // 其余世界书用酒馆原生的「角色附加世界书」绑定（在酒馆主页面的模块实例里改）
@@ -193,6 +193,32 @@
   }
   const LOCK_TEXT = '这张卡需要 Discord 社区验证后才能使用。\n打开这张卡时请允许酒馆助手运行卡内脚本，然后按提示验证。';
   // 把卡变回空壳（别人的酒馆里打开时）
+  // 酒馆助手只在切换角色时从卡里读脚本；直接改了卡文件后要同步到它的内存，
+  // 不然它下次保存会用旧列表把卡里的脚本覆盖掉（作者自带的脚本会消失）
+  async function syncTH(avatar, th) {
+    try {
+      const TH = W.TavernHelper;
+      const c = ST();
+      if (!TH || typeof TH.replaceScriptTrees !== 'function') return;
+      if (!c.characters[c.characterId] || c.characters[c.characterId].avatar !== avatar) return;
+      TH.replaceScriptTrees(JSON.parse(JSON.stringify(th.scripts || [])), { type: 'character' });
+      if (typeof TH.replaceVariables === 'function') TH.replaceVariables(JSON.parse(JSON.stringify(th.variables || {})), { type: 'character' });
+    } catch (e) { console.warn('[dc-card-lock] sync TH', e); }
+  }
+  // 写完后再核对一次卡里的脚本，被覆盖了就补回去
+  async function ensureScripts(avatar, th) {
+    for (let i = 0; i < 3; i++) {
+      await new Promise(r => setTimeout(r, 1500));
+      const back = await getCharacter(avatar);
+      const got = (((back || {}).data || {}).extensions || {}).tavern_helper;
+      const ids = new Set(((got && got.scripts) || []).map(x => x && x.id));
+      if ((th.scripts || []).every(x => ids.has(x && x.id))) return true;
+      await post('/api/characters/merge-attributes', { avatar, data: { extensions: { tavern_helper: UNSET } } });
+      await post('/api/characters/merge-attributes', { avatar, data: { extensions: { tavern_helper: th } } });
+      await syncTH(avatar, th);
+    }
+    return false;
+  }
   async function relock(card) {
     const full = await getCharacter(card.avatar);
     if (!full || !full.data) return;
@@ -470,9 +496,12 @@
       body: isUpdate ? `已更新到 v${payload.version}，旧版已备份` : '以后打开不用再验证',
       buttons: [{ text: '开始聊天', primary: true, close: true }],
     });
-    W.__dcclBusy = false;
     await refreshAfterWrite(card, payload);
     if (typeof ST().reloadCurrentChat === 'function') await ST().reloadCurrentChat();
+    // 最后把完整脚本列表交给酒馆助手（它会重启脚本，本脚本可能随之结束，所以放最后）
+    await ensureScripts(card.avatar, w.th);
+    W.setTimeout(() => { W.__dcclBusy = false; }, 3000);
+    await syncTH(card.avatar, w.th);
   }
   const lockTitle = card => isPw(card) ? '输入密码解锁' : `验证${G()}社区成员身份`;
   const lockBtn = card => isPw(card) ? '输入密码' : '用 Discord 登录';
@@ -501,12 +530,13 @@
         W.__dcclBusy = true;
         try { await relock(card); } finally { W.__dcclBusy = false; }
         card.lock = { ...lock, shell: true };
-        if (isPw(card)) return askPassword(card, false, '', '这张卡不是在你的酒馆里解锁的\n输入密码就能用');
-        modal({
+        if (isPw(card)) askPassword(card, false, '', '这张卡不是在你的酒馆里解锁的\n输入密码就能用');
+        else modal({
           title: lockTitle(card),
           body: '这张卡不是在你的酒馆里解锁的\n你自己解锁一次就能用',
           buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, { text: '暂不解锁', close: true }],
         });
+        await syncTH(card.avatar, { scripts: card.self ? [card.self] : [], variables: {} });
         return;
       }
       if (!lock.bind) {
