@@ -383,51 +383,125 @@ async function loadMine() {
       : '<div class="empty">你还没上传过卡</div>';
   } catch (e) { if (e.message !== 'login') $('#myList').innerHTML = '<div class="empty">加载失败</div>'; }
 }
-// 编辑设置：改简介和解锁方式，不用重新开卡
-function editCard(c) {
+// 编辑：名字、封面、简介、解锁方式、全部角色内容和世界书都能改，不用重新开卡
+async function editCard(c) {
+  const m = sheet(`<h2>编辑「${esc(c.name)}」</h2><div id="edBody"><div class="spin"></div></div>`);
+  let src;
+  try { src = await api(`/api/source?id=${encodeURIComponent(c.id)}`); } catch { m.remove(); return toast('读取失败'); }
+  const D = JSON.parse(JSON.stringify(src.data || {}));
+  const WL = JSON.parse(JSON.stringify(src.worlds || []));
+  let ORIG = '';
   let G = (c.gids || []).map((id, i) => ({ id, name: (c.guilds || [])[i] || '社区', role: '' }));
-  let P = !!c.has_pw;
-  const m = sheet(`<h2>编辑「${esc(c.name)}」</h2>
-    <div class="lab">简介</div><textarea class="inp" id="eIntro" rows="3" maxlength="200" placeholder="一句话介绍（可不填）">${esc(c.intro || '')}</textarea>
-    <div class="lab">解锁方式（满足任一即可）</div><div id="eMethods"></div>
-    <div id="eAdd" style="margin-top:8px"></div>
-    <div id="ePwBox" class="hide"><input class="inp" id="ePw" type="text" placeholder="${c.has_pw ? '不填就沿用原来的密码' : '设置解锁密码（4 位以上）'}" style="margin-top:10px" autocomplete="off"></div>
-    <div class="hint">改完后玩家需要重新下载带锁卡才能看到新的解锁方式</div>
-    <div class="center"><button class="pill" id="eSave">保存</button></div>`);
-  const draw = () => {
-    m.querySelector('#eMethods').innerHTML = G.map((g, i) => `<div class="mrow"><span>${esc(g.name)}<small>社区身份组</small></span><i data-i="${i}">×</i></div>`).join('')
-      + (P ? `<div class="mrow"><span>密码<small>玩家输入你设的文字才能解锁</small></span><i data-pw="1">×</i></div>` : '');
-    m.querySelector('#eAdd').innerHTML = COMMS.filter(x => !G.some(g => g.id === x.id)).map(x => `<span class="chip addc" data-c="${x.id}">＋ ${esc(x.name)}</span>`).join('')
-      + (P ? '' : '<span class="chip addc" data-addpw="1">＋ 密码</span>');
-    m.querySelector('#ePwBox').classList.toggle('hide', !P);
-    m.querySelectorAll('#eMethods i').forEach(el => el.onclick = () => { if (el.dataset.pw) P = false; else G.splice(+el.dataset.i, 1); draw(); });
-    m.querySelectorAll('#eAdd .chip').forEach(el => el.onclick = () => {
-      if (el.dataset.addpw) P = true; else { const x = COMMS.find(k => k.id === el.dataset.c); if (x) G.push({ id: x.id, name: x.name, role: '' }); }
+  let P = !!c.has_pw, newImg = null, newPng = null;
+  const FIELDS = [['description', '人设', 8], ['personality', '性格', 3], ['scenario', '场景', 3], ['first_mes', '开场白', 6], ['mes_example', '对话示例', 4], ['system_prompt', '系统提示', 3], ['post_history_instructions', '后置指令', 3], ['creator_notes', '作者备注', 3]];
+  D.alternate_greetings = Array.isArray(D.alternate_greetings) ? D.alternate_greetings : [];
+  const books = [];
+  if (D.character_book && Array.isArray(D.character_book.entries)) books.push({ label: D.character_book.name || '卡内世界书', arr: D.character_book.entries, emb: true });
+  WL.forEach(w => books.push({ label: w.name, obj: w.data.entries = w.data.entries || {}, emb: false }));
+  const entriesOf = b => b.emb ? b.arr : Object.values(b.obj);
+  const body = m.querySelector('#edBody');
+  const ta = (id, v, rows) => `<textarea class="inp" data-f="${id}" rows="${rows}">${esc(v || '')}</textarea>`;
+  function draw() {
+    body.innerHTML = `
+      <div class="lab">封面</div>
+      <div style="display:flex;align-items:center;gap:12px"><div class="th" id="edTh" style="width:64px;height:64px;border-radius:14px;background:#f4f4f6 url('${esc(newImg ? thumbOf(newImg) : c.thumb)}') center/cover"></div><button class="mini" id="edPic">换封面</button><input type="file" id="edFile" accept="image/*" class="hide"></div>
+      <div class="lab">名字</div><input class="inp" data-f="name" value="${esc(D.name || '')}">
+      <div class="lab">简介</div><textarea class="inp" id="eIntro" rows="2" maxlength="200" placeholder="一句话介绍（可不填）">${esc(c.intro || '')}</textarea>
+      <div class="lab">解锁方式（满足任一即可）</div><div id="eMethods"></div><div id="eAdd" style="margin-top:8px"></div>
+      <div id="ePwBox" class="${P ? '' : 'hide'}"><input class="inp" id="ePw" type="text" placeholder="${c.has_pw ? '不填就沿用原来的密码' : '设置解锁密码（4 位以上）'}" style="margin-top:10px" autocomplete="off"></div>
+      ${FIELDS.map(([k, n, r]) => `<div class="lab">${n}</div>${ta(k, D[k], r)}`).join('')}
+      <div class="lab">备选开场白（${D.alternate_greetings.length} 个）</div>
+      <div id="edAlts">${D.alternate_greetings.map((g, i) => `<div style="position:relative"><textarea class="inp" data-alt="${i}" rows="4">${esc(g)}</textarea><span class="chip" data-altdel="${i}" style="position:absolute;right:8px;top:8px">删除</span></div>`).join('')}</div>
+      <span class="chip addc" id="edAltAdd">＋ 添加开场白</span>
+      ${books.map((b, bi) => `<div class="lab">世界书「${esc(b.label)}」（${entriesOf(b).length} 条）</div>
+        ${entriesOf(b).map((e, ei) => `<details class="mrow" style="display:block"><summary>${esc(e.comment || e.name || (b.emb ? (e.keys || []) : (e.key || [])).join('、') || '未命名条目')}</summary>
+          <input class="inp" data-b="${bi}" data-e="${ei}" data-k="comment" value="${esc(e.comment || '')}" placeholder="条目名">
+          <input class="inp" data-b="${bi}" data-e="${ei}" data-k="keys" value="${esc((b.emb ? (e.keys || []) : (e.key || [])).join(', '))}" placeholder="关键词，用逗号隔开">
+          <textarea class="inp" data-b="${bi}" data-e="${ei}" data-k="content" rows="6">${esc(e.content || '')}</textarea>
+          <span class="chip" data-edel="${bi}:${ei}">删除这条</span></details>`).join('')}
+        <span class="chip addc" data-eadd="${bi}">＋ 添加条目</span>`).join('')}
+      <div class="lab">更新说明（改了内容才需要，玩家更新时能看到）</div><textarea class="inp" id="eNotes" rows="2" maxlength="300" placeholder="比如：修了开场白错字"></textarea>
+      <div class="hint">只改简介、解锁方式不会变版本；改了内容或封面会升一个版本，玩家收到更新提示</div>
+      <div class="center"><button class="pill" id="eSave">保存</button></div>`;
+    drawMethods();
+    body.querySelector('#edPic').onclick = () => body.querySelector('#edFile').click();
+    body.querySelector('#edFile').onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return;
+      try { const b = new Uint8Array(await f.arrayBuffer()); newImg = await loadImg(new Blob([b], { type: f.type || 'image/png' })); newPng = isPng(b) ? b : null; body.querySelector('#edTh').style.backgroundImage = `url('${thumbOf(newImg)}')`; }
+      catch { toast('图片读不了'); }
+    };
+    body.querySelector('#edAltAdd').onclick = () => { collect(); D.alternate_greetings.push(''); draw(); };
+    body.querySelectorAll('[data-altdel]').forEach(el => el.onclick = () => { collect(); D.alternate_greetings.splice(+el.dataset.altdel, 1); draw(); });
+    body.querySelectorAll('[data-eadd]').forEach(el => el.onclick = () => {
+      collect(); const b = books[+el.dataset.eadd];
+      if (b.emb) b.arr.push({ id: b.arr.length, keys: [], secondary_keys: [], comment: '新条目', content: '', constant: false, selective: true, insertion_order: 100, enabled: true, position: 'after_char', extensions: {} });
+      else { const ids = Object.keys(b.obj).map(Number).filter(n => !isNaN(n)); const uid = ids.length ? Math.max(...ids) + 1 : 0; b.obj[uid] = { uid, key: [], keysecondary: [], comment: '新条目', content: '', constant: false, selective: true, order: 100, position: 1, disable: false }; }
       draw();
     });
-  };
-  draw();
-  m.querySelector('#eSave').onclick = async e => {
-    const pw = m.querySelector('#ePw').value;
+    body.querySelectorAll('[data-edel]').forEach(el => el.onclick = () => {
+      if (!confirm('删除这条世界书？')) return;
+      collect(); const [bi, ei] = el.dataset.edel.split(':').map(Number); const b = books[bi];
+      if (b.emb) b.arr.splice(ei, 1); else { const k = Object.keys(b.obj)[ei]; delete b.obj[k]; }
+      draw();
+    });
+    body.querySelector('#eSave').onclick = save;
+    // 以表单里的样子作为原始值（文本框会把换行统一成 \n，不能拿服务器原文直接比）
+    if (!ORIG) { collect(); ORIG = JSON.stringify([D, WL]); }
+  }
+  function drawMethods() {
+    body.querySelector('#eMethods').innerHTML = G.map((g, i) => `<div class="mrow"><span>${esc(g.name)}<small>社区身份组</small></span><i data-i="${i}">×</i></div>`).join('')
+      + (P ? `<div class="mrow"><span>密码<small>玩家输入你设的文字才能解锁</small></span><i data-pw="1">×</i></div>` : '');
+    body.querySelector('#eAdd').innerHTML = COMMS.filter(x => !G.some(g => g.id === x.id)).map(x => `<span class="chip addc" data-c="${x.id}">＋ ${esc(x.name)}</span>`).join('')
+      + (P ? '' : '<span class="chip addc" data-addpw="1">＋ 密码</span>');
+    body.querySelector('#ePwBox').classList.toggle('hide', !P);
+    body.querySelectorAll('#eMethods i').forEach(el => el.onclick = () => { if (el.dataset.pw) P = false; else G.splice(+el.dataset.i, 1); drawMethods(); });
+    body.querySelectorAll('#eAdd .chip').forEach(el => el.onclick = () => {
+      if (el.dataset.addpw) P = true; else { const x = COMMS.find(k => k.id === el.dataset.c); if (x) G.push({ id: x.id, name: x.name, role: '' }); }
+      drawMethods();
+    });
+  }
+  function collect() {
+    body.querySelectorAll('[data-f]').forEach(el => { D[el.dataset.f] = el.value; });
+    body.querySelectorAll('[data-alt]').forEach(el => { D.alternate_greetings[+el.dataset.alt] = el.value; });
+    body.querySelectorAll('[data-b]').forEach(el => {
+      const b = books[+el.dataset.b], e = entriesOf(b)[+el.dataset.e]; if (!e) return;
+      const k = el.dataset.k;
+      if (k === 'keys') { const arr = el.value.split(/[,，]/).map(x => x.trim()).filter(Boolean); if (b.emb) e.keys = arr; else e.key = arr; }
+      else e[k] = el.value;
+    });
+  }
+  async function save(ev) {
+    collect();
+    const btn = ev.target, pw = body.querySelector('#ePw').value, intro = body.querySelector('#eIntro').value.trim();
     if (!G.length && !P) return toast('至少留一种解锁方式');
     if (P && !c.has_pw && pw.length < 4) return toast('密码至少 4 位');
     if (P && pw && (pw.length < 4 || pw.length > 64)) return toast('密码 4 到 64 位');
-    e.target.disabled = true;
+    if (!String(D.name || '').trim()) return toast('名字不能为空');
+    const changed = JSON.stringify([D, WL]) !== ORIG || !!newImg;
+    btn.disabled = true; btn.textContent = '正在保存…';
     try {
-      await api('/api/cards', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, intro: m.querySelector('#eIntro').value.trim(), guilds: G, use_password: P, password: P ? pw : '' }) });
-      m.remove(); toast('已保存'); loadMine(); loadHome && loadHome();
-    } catch (err) {
-      const k = { password_required: '请设置密码', bad_password: '密码 4 到 64 位', no_method: '至少留一种解锁方式', not_owner: '这不是你的卡' };
-      toast(k[err.message] || '保存失败'); e.target.disabled = false;
-    }
-  };
+      if (!changed) {
+        await api('/api/cards', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, intro, guilds: G, use_password: P, password: P ? pw : '' }) });
+        m.remove(); toast('已保存'); loadMine(); return;
+      }
+      let img = newImg, png = newPng;
+      if (!img) { const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(c.id)}&raw=1`, { headers: auth() }); if (!r.ok) throw new Error('读取封面失败'); png = new Uint8Array(await r.arrayBuffer()); img = await loadImg(new Blob([png], { type: 'image/png' })); }
+      UP = { update: c, full: D, img, png, worlds: WL };
+      $('#upIntro').value = intro; $('#upNotes').value = body.querySelector('#eNotes').value.trim(); $('#upPw').value = P ? pw : '';
+      GUILDS = G; USE_PW = P;
+      const ok = await doUpload({ silent: true });
+      if (ok) { m.remove(); loadMine(); }
+    } catch (e) { toast(e.message || '保存失败'); }
+    finally { btn.disabled = false; btn.textContent = '保存'; }
+  }
+  draw();
 }
 async function openMine(c) {
   const m = sheet(`<div class="big" style="background-image:url('${esc(c.thumb)}')"></div><h2>${esc(c.name)}</h2>
     <div class="meta">v${c.version} · ${lockLabel(c)} · 更新于 ${fmtTime(c.updated)}</div>
     <div class="center">
       ${c.has_shell ? `<button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button>` : ''}
-      <button class="pill ghost" id="mEd">编辑设置</button>
+      <button class="pill ghost" id="mEd">编辑</button>
       <button class="pill ghost" id="mUp">上传新版本</button>
       <button class="pill ghost" id="mDel" style="color:#e5484d">删除这张卡</button>
     </div>
@@ -583,8 +657,8 @@ function renderWorlds() {
 }
 const newId = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 let LOCK_SRC = null;
-async function doUpload() {
-  if (!UP || !UP.full) return;
+async function doUpload(opt = {}) {
+  if (!UP || !UP.full) return false;
   const btn = $('#upGo'); btn.disabled = true; btn.textContent = '正在生成…';
   try {
     const pw = $('#upPw').value;
@@ -631,13 +705,15 @@ async function doUpload() {
     // 3. 壳卡上传
     const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'image/png', ...auth() }, body: shell });
     if (!r.ok) throw new Error('带锁卡上传失败');
-    // 4. 下载（从服务器下，带上下载人标记）
-    await dlShell(id, full.name || 'card', btn);
-    toast(UP.update ? `已更新到 v${version}` : '带锁卡已生成，也发到了首页', 3000);
-    resetUpload(); go('my');
+    // 4. 下载（从服务器下，带上下载人标记）；网页里编辑保存的不自动下载
+    if (!opt.silent) await dlShell(id, full.name || 'card', btn);
+    toast(UP.update ? `已保存为 v${version}，玩家会收到更新提示` : '带锁卡已生成，也发到了首页', 3000);
+    resetUpload(); if (!opt.silent) go('my');
+    return true;
   } catch (e) {
     const m = { version_mismatch: '版本对不上，刷新一下再试', not_owner: '这不是你的卡', too_large: '卡太大了（超过 5MB）', password_required: '请设置密码', bad_password: '密码 4 到 64 位' };
     if (e.message !== 'login') toast(m[e.message] || e.message || '失败了', 3200);
+    return false;
   } finally { btn.disabled = false; btn.textContent = '生成带锁卡'; }
 }
 
