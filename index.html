@@ -142,6 +142,8 @@ textarea.inp{min-height:70px;resize:vertical}
       <div id="upFor" class="hint hide"></div>
       <div class="lab">一句话简介（选填，会显示在首页）</div>
       <textarea class="inp" id="upIntro" maxlength="200" placeholder="比如：冷淡学长 × 青梅"></textarea>
+      <div id="upNotesBox" class="hide"><div class="lab">更新说明（选填，玩家收到更新提示时能看到）</div>
+      <textarea class="inp" id="upNotes" maxlength="300" placeholder="比如：修了开场白错字，世界书加了两条"></textarea></div>
       <div class="lab">解锁方式（可以选多个，玩家满足任意一个就能解锁）</div>
       <div id="upMethods"></div>
       <div class="chips" id="upAdd">
@@ -165,6 +167,7 @@ textarea.inp{min-height:70px;resize:vertical}
     <div class="me"><div class="av" id="meAv"></div><div class="nm" id="meNm"></div></div>
     <div class="item" onclick="$('#fTrace').click()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
+    <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
     <div class="item red" onclick="logout()"><span>退出登录</span><span></span></div>
   </div>
@@ -535,13 +538,13 @@ function addGuild(g) { if (!GUILDS.some(x => x.id === g.id)) GUILDS.push(g); ren
 function setPw(v) { USE_PW = v; if (!v) $('#upPw').value = ''; renderMethods(); }
 function resetUpload() {
   UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
-  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
+  $('#upIntro').value = ''; $('#upNotes').value = ''; $('#upNotesBox').classList.add('hide'); $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
 }
 function startUpdate(c) {
   resetUpload(); UP = { update: c, worlds: [] };
   go('up');
   $('#upFor').textContent = `正在给「${c.name}」上传 v${c.version + 1}。选择新版卡文件，玩家会收到更新提示`;
-  $('#upFor').classList.remove('hide');
+  $('#upFor').classList.remove('hide'); $('#upNotesBox').classList.remove('hide');
   $('#upIntro').value = c.intro || ''; GUILDS = (c.guild_list || []).map(g => ({ id: g.id, name: g.name, role: g.role || '' })); USE_PW = !!c.has_pw; renderMethods();
   $('#upPick').querySelector('b').textContent = `选择「${c.name}」的新版卡`;
 }
@@ -596,7 +599,7 @@ async function doUpload() {
     const id = UP.update ? UP.update.id : newId();
     const version = UP.update ? UP.update.version + 1 : 1;
     // 1. 内容上传到服务器
-    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), guilds: GUILDS, use_password: USE_PW, password: USE_PW ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
+    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), notes: UP.update ? $('#upNotes').value.trim() : '', guilds: GUILDS, use_password: USE_PW, password: USE_PW ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
     if (body.length > 5.4 * 1024 * 1024) throw new Error('卡太大了（超过 5MB），先删掉一些内容再试');
     await api('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     // 2. 本地生成壳卡
@@ -707,9 +710,32 @@ $('#fTrace').onchange = async e => {
     const mine = j.hits.filter(h => !h.other);
     sheet(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
       : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
-      : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.name || '未知')}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>`).join('<div style="height:14px"></div>')}`);
+      : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card_name || h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>${/^\d{15,22}$/.test(h.user_id || '') && !(ME && ME.id === h.user_id) ? `<div class="center" style="margin-top:10px"><button class="pill ghost tblk" style="color:#e5484d" data-id="${esc(h.user_id)}" data-name="${esc(h.nick || h.name || '')}">拉黑这个人</button></div>` : ''}`).join('<div style="height:14px"></div>')}`);
+    document.querySelectorAll('.tblk').forEach(el => el.onclick = async () => {
+      if (!confirm(`拉黑「${el.dataset.name || el.dataset.id}」？\n他将不能再解锁你的任何卡，已解锁的打开时也会失效。`)) return;
+      try { await api('/api/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: el.dataset.id, name: el.dataset.name }) }); el.textContent = '已拉黑'; el.disabled = true; toast('已拉黑'); } catch { toast('操作失败'); }
+    });
   } catch (err) { if (err.message !== 'login') toast('查询失败'); }
 };
+async function showBlocks() {
+  const m = sheet(`<h2>黑名单</h2><div class="hint" style="text-align:center">拉黑的人不能解锁你的任何卡，已解锁的打开时也会失效</div>
+    <div style="display:flex;gap:8px;margin:12px 0"><input class="inp" id="bId" inputmode="numeric" placeholder="输入 Discord ID" style="flex:1;margin:0"><button class="pill" id="bAdd" style="margin:0;min-width:auto;padding:0 18px">拉黑</button></div>
+    <div id="bList"><div class="spin"></div></div>`);
+  const draw = list => {
+    m.querySelector('#bList').innerHTML = list.length ? list.map(x => `<div class="claim2"><div class="cinfo"><div class="cn">${esc(x.name || '未命名')}</div><div class="cid">ID ${esc(x.id)} · ${fmtTime(x.at)}</div></div><div class="cr"><div class="cblk on" data-id="${esc(x.id)}">解除</div></div></div>`).join('') : '<div class="hint">还没有拉黑任何人</div>';
+    m.querySelectorAll('#bList .cblk').forEach(el => el.onclick = async () => {
+      if (!confirm('解除拉黑？')) return;
+      try { draw((await api(`/api/blocks?id=${encodeURIComponent(el.dataset.id)}`, { method: 'DELETE' })).blocks); toast('已解除'); } catch { toast('操作失败'); }
+    });
+  };
+  m.querySelector('#bAdd').onclick = async () => {
+    const id = m.querySelector('#bId').value.replace(/\s/g, '');
+    if (!/^\d{15,22}$/.test(id)) return toast('Discord ID 是 15 到 22 位数字');
+    try { draw((await api('/api/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name: '' }) })).blocks); m.querySelector('#bId').value = ''; toast('已拉黑'); }
+    catch (e) { toast(e.message === 'self' ? '不能拉黑自己' : '操作失败'); }
+  };
+  try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
+}
 function showHelp() {
   sheet(`<h2>使用说明</h2><div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选加锁方式（尾巴镇身份组或密码），点生成。
 2. 带锁卡会自动下载，同时出现在首页。发出去的只是空壳，里面没有人设、开场白和世界书。
