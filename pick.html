@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>卡锁 · 选择社区</title><link rel="icon" href="icon.jpg">
+<style>
+html,body{margin:0;height:100%;background:#fff;color:#111;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;overflow:auto}
+.ic{width:76px;height:76px;border-radius:22px;background:#f4f4f6 url(icon.jpg) center/cover;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.n{margin-top:12px;font-size:14px;color:#999;letter-spacing:4px}
+.t{margin-top:28px;font-size:16px;font-weight:500}
+.s{margin-top:8px;font-size:12.5px;color:#999}
+.b{display:flex;align-items:center;justify-content:center;width:240px;min-height:46px;border-radius:23px;background:#f1f1f4;color:#111;font-size:15px;font-weight:600;text-decoration:none;margin-top:12px;padding:0 12px;box-sizing:border-box}
+.b.p{background:#5865F2;color:#fff;margin-top:22px}
+</style></head><body>
+<div class="w"><div class="ic"></div><div class="n">卡 锁</div><div class="t">选择验证的社区</div><div class="s">任选一个你所在的社区，验证身份组就能解锁</div><div id="l"></div></div>
+<script>
+const P = new URLSearchParams(location.search);
+const back = P.get('back') || '';
+let gs = []; try { gs = JSON.parse(P.get('gs') || '[]'); } catch (e) {}
+const ok = /^https:\/\/dc-card-lock\.netlify\.app\//.test(back);
+document.getElementById('l').innerHTML = gs.filter(g => /^\d{15,22}$/.test(g.id)).map((g, i) => {
+  const a = document.createElement('a'); a.className = 'b' + (i ? '' : ' p');
+  a.href = ok ? back + (back.includes('?') ? '&' : '?') + 'g=' + g.id : '#';
+  a.textContent = `用「${g.name}」验证`; return a.outerHTML;
+}).join('');
+</script></body></html>
