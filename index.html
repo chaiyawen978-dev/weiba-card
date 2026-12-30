@@ -195,6 +195,16 @@ const LOGIN_MSG = {
   denied: ['已取消', '你取消了 Discord 授权'],
   error: ['Discord 暂时没有响应', '稍后再试一次'],
 };
+let SCOPED = false;
+function showCardGate(id, gv) {
+  $('#app').classList.add('hide'); $('#gate').classList.remove('hide');
+  $('.gtitle').textContent = '验证社区，解锁这张卡';
+  $('#gsub').textContent = '用 Discord 验证这张卡要求的社区身份组，通过后就能下载';
+  $('#glogin').href = `${API}/site/login?card=${encodeURIComponent(id)}`;
+  $('#glogin').textContent = '用 Discord 验证';
+  const M = { not_member: ['你还不是这个社区的成员', '加入社区并完成验证后再试'], pending: ['还差一步', '完成社区验证后再试'], no_role: ['还差一步', '拿到社区身份组后再试'], denied: ['已取消', '可以重新验证'], error: ['Discord 暂时没有响应', '稍后再试'] };
+  if (gv && M[gv]) { $('.gtitle').textContent = M[gv][0]; $('#gsub').textContent = M[gv][1]; $('#gsub').classList.add('err'); $('#glogin').textContent = '重新验证'; }
+}
 function showGate() {
   const wc = new URLSearchParams(location.search).get('card'); if (wc) localStorage.setItem('wb_card', wc);
   $('#app').classList.add('hide'); $('#gate').classList.remove('hide');
@@ -210,16 +220,32 @@ async function boot() {
   const vm = location.hash.match(/[#&]v=([^&]+)/);
   if (vm && qs0.get('card')) sessionStorage.setItem('gv_' + qs0.get('card'), decodeURIComponent(vm[1]));
   const GV = qs0.get('gv');
+  const cm = location.hash.match(/[#&]ct=([^&]+)/);
+  if (cm) sessionStorage.setItem('wb_ct', decodeURIComponent(cm[1]));
   const hm = location.hash.match(/[#&]t=([^&]+)/);
   if (hm) { TOKEN = decodeURIComponent(hm[1]); localStorage.setItem('wb_t', TOKEN); history.replaceState(null, '', location.pathname); }
   $('#glogin').href = API + '/site/login';
-  if (!TOKEN) return showGate();
-  try {
-    const r = await fetch(API + '/api/me', { headers: auth() });
-    if (r.status === 401) localStorage.removeItem('wb_t');
-    if (!r.ok) return showGate();
-    ME = (await r.json()).user;
-  } catch { return showGate(); }
+  const wantCard = qs0.get('card') || '';
+  let ok = false;
+  if (TOKEN) {
+    try {
+      const r = await fetch(API + '/api/me', { headers: auth() });
+      if (r.status === 401) { localStorage.removeItem('wb_t'); TOKEN = ''; }
+      if (r.ok) { ME = (await r.json()).user; ok = true; }
+    } catch { /* */ }
+  }
+  // 没有卡锁账号的人：用这张卡自己的社区验证，只能看这一张
+  const ct = sessionStorage.getItem('wb_ct');
+  if (!ok && ct) {
+    TOKEN = ct;
+    try { const r = await fetch(API + '/api/me', { headers: auth() }); if (r.ok) { ME = (await r.json()).user; ok = true; SCOPED = true; } } catch { /* */ }
+    if (!ok) { sessionStorage.removeItem('wb_ct'); TOKEN = ''; }
+  }
+  if (!ok) {
+    if (wantCard) return showCardGate(wantCard, GV);
+    return showGate();
+  }
+  if (SCOPED) { document.querySelector('nav.tabs').classList.add('hide'); document.body.classList.add('scoped'); }
   if (location.search) history.replaceState(null, '', location.pathname);
   $('#gate').classList.add('hide'); $('#app').classList.remove('hide');
   $('#meNm').textContent = ME.name || 'Discord 用户';
@@ -243,7 +269,7 @@ const TITLES = { home: '首页', up: '上传', my: '我的卡', me: '我的' };
 function go(p) {
   for (const k of Object.keys(TITLES)) $('#p-' + k).classList.toggle('hide', k !== p);
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.p === p));
-  $('#ttl').textContent = TITLES[p]; $('#tsub').textContent = p === 'home' ? (COMM || '全部社区') + ' ▾' : '';
+  $('#ttl').textContent = TITLES[p]; $('#tsub').textContent = p === 'home' && !SCOPED ? (COMM || '全部社区') + ' ▾' : '';
   if (p === 'home') loadHome();
   if (p === 'my') loadMine();
   scrollTo(0, 0);
@@ -263,7 +289,7 @@ async function loadHome() {
 let COMM = '', COMMS = [{ id: GUILD_ID, name: GUILD_NAME }];
 async function loadComms() { try { COMMS = (await api('/api/communities')).communities; if (UP) renderMethods(); } catch {} }
 function renderHome() {
-  if (!$('#p-home').classList.contains('hide')) $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
+  if (!SCOPED && !$('#p-home').classList.contains('hide')) $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
   const list = HOME.map((c, i) => [c, i]).filter(([c]) => !COMM || (COMM === '密码' ? c.has_pw : (c.guilds || []).includes(COMM)));
   {
     $('#homeList').innerHTML = list.length ? `<div class="grid">${list.map(([c, i]) => `
