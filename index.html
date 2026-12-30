@@ -78,6 +78,10 @@ textarea.inp{min-height:70px;resize:vertical}
 .cpick{padding:14px 4px;border-bottom:1px solid #f3f3f3;cursor:pointer;display:flex;justify-content:space-between}
 .cpick.on{font-weight:700}
 .cpick{align-items:center}
+.claim2{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f3f3f3}
+.cav{width:36px;height:36px;border-radius:50%;background:#eef0ff center/cover;flex:none;display:flex;align-items:center;justify-content:center;color:#5865F2;font-size:14px}
+.cinfo{flex:1;min-width:0}.cn{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cn small{color:#999;font-size:12px}
+.cid{font-size:11.5px;color:#aaa;margin-top:2px}.ct{font-size:11.5px;color:#aaa;flex:none}
 .cpick .del{color:#e5484d;font-size:14px;background:#fdeeee;border-radius:10px;padding:8px 14px;margin:-6px 0}
 .cpick .del.set{color:#5865F2;background:#eef0ff;margin-right:6px}
 #tsub{cursor:pointer}
@@ -386,7 +390,12 @@ async function openMine(c) {
   };
   try {
     const cl = (await api(`/api/claims?id=${encodeURIComponent(c.id)}`)).claims;
-    m.querySelector('#mClaims').innerHTML = cl.length ? cl.map(x => `<div class="claim"><span>${esc(x.name || x.user_id || '未知')}${x.type === 'password' ? '' : ''} · v${x.version}</span><span>${fmtTime(x.at)}</span></div>`).join('') : '<div class="hint">还没有人领取</div>';
+    m.querySelector('#mClaims').innerHTML = cl.length ? cl.map(x => `<div class="claim2">
+      <div class="cav" style="${x.avatar ? `background-image:url('${esc(x.avatar)}')` : ''}">${x.avatar ? '' : esc((x.name || '?').trim().slice(0, 1))}</div>
+      <div class="cinfo"><div class="cn">${esc(x.name || '未知')}${x.username ? ` <small>@${esc(x.username)}</small>` : ''}</div>
+      <div class="cid">${x.user_id ? `ID ${esc(x.user_id)}` : '密码解锁'} · v${x.version} · ${x.type === 'file' ? '解锁版' : x.type === 'download' ? '下载' : '酒馆解锁'}</div></div>
+      <div class="ct">${fmtTime(x.at)}</div></div>`).join('') : '<div class="hint">还没有人领取</div>';
+    m.querySelectorAll('.cid').forEach(el => el.onclick = () => { const id = (el.textContent.match(/ID (\d+)/) || [])[1]; if (id && navigator.clipboard) navigator.clipboard.writeText(id).then(() => toast('已复制 ID')); });
   } catch { m.querySelector('#mClaims').innerHTML = '<div class="hint">加载失败</div>'; }
 }
 
