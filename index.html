@@ -380,16 +380,57 @@ async function loadMine() {
       : '<div class="empty">你还没上传过卡</div>';
   } catch (e) { if (e.message !== 'login') $('#myList').innerHTML = '<div class="empty">加载失败</div>'; }
 }
+// 编辑设置：改简介和解锁方式，不用重新开卡
+function editCard(c) {
+  let G = (c.gids || []).map((id, i) => ({ id, name: (c.guilds || [])[i] || '社区', role: '' }));
+  let P = !!c.has_pw;
+  const m = sheet(`<h2>编辑「${esc(c.name)}」</h2>
+    <div class="lab">简介</div><textarea class="inp" id="eIntro" rows="3" maxlength="200" placeholder="一句话介绍（可不填）">${esc(c.intro || '')}</textarea>
+    <div class="lab">解锁方式（满足任一即可）</div><div id="eMethods"></div>
+    <div id="eAdd" style="margin-top:8px"></div>
+    <div id="ePwBox" class="hide"><input class="inp" id="ePw" type="text" placeholder="${c.has_pw ? '不填就沿用原来的密码' : '设置解锁密码（4 位以上）'}" style="margin-top:10px" autocomplete="off"></div>
+    <div class="hint">改完后玩家需要重新下载带锁卡才能看到新的解锁方式</div>
+    <div class="center"><button class="pill" id="eSave">保存</button></div>`);
+  const draw = () => {
+    m.querySelector('#eMethods').innerHTML = G.map((g, i) => `<div class="mrow"><span>${esc(g.name)}<small>社区身份组</small></span><i data-i="${i}">×</i></div>`).join('')
+      + (P ? `<div class="mrow"><span>密码<small>玩家输入你设的文字才能解锁</small></span><i data-pw="1">×</i></div>` : '');
+    m.querySelector('#eAdd').innerHTML = COMMS.filter(x => !G.some(g => g.id === x.id)).map(x => `<span class="chip addc" data-c="${x.id}">＋ ${esc(x.name)}</span>`).join('')
+      + (P ? '' : '<span class="chip addc" data-addpw="1">＋ 密码</span>');
+    m.querySelector('#ePwBox').classList.toggle('hide', !P);
+    m.querySelectorAll('#eMethods i').forEach(el => el.onclick = () => { if (el.dataset.pw) P = false; else G.splice(+el.dataset.i, 1); draw(); });
+    m.querySelectorAll('#eAdd .chip').forEach(el => el.onclick = () => {
+      if (el.dataset.addpw) P = true; else { const x = COMMS.find(k => k.id === el.dataset.c); if (x) G.push({ id: x.id, name: x.name, role: '' }); }
+      draw();
+    });
+  };
+  draw();
+  m.querySelector('#eSave').onclick = async e => {
+    const pw = m.querySelector('#ePw').value;
+    if (!G.length && !P) return toast('至少留一种解锁方式');
+    if (P && !c.has_pw && pw.length < 4) return toast('密码至少 4 位');
+    if (P && pw && (pw.length < 4 || pw.length > 64)) return toast('密码 4 到 64 位');
+    e.target.disabled = true;
+    try {
+      await api('/api/cards', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, intro: m.querySelector('#eIntro').value.trim(), guilds: G, use_password: P, password: P ? pw : '' }) });
+      m.remove(); toast('已保存'); loadMine(); loadHome && loadHome();
+    } catch (err) {
+      const k = { password_required: '请设置密码', bad_password: '密码 4 到 64 位', no_method: '至少留一种解锁方式', not_owner: '这不是你的卡' };
+      toast(k[err.message] || '保存失败'); e.target.disabled = false;
+    }
+  };
+}
 async function openMine(c) {
   const m = sheet(`<div class="big" style="background-image:url('${esc(c.thumb)}')"></div><h2>${esc(c.name)}</h2>
     <div class="meta">v${c.version} · ${lockLabel(c)} · 更新于 ${fmtTime(c.updated)}</div>
     <div class="center">
       ${c.has_shell ? `<button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button>` : ''}
+      <button class="pill ghost" id="mEd">编辑设置</button>
       <button class="pill ghost" id="mUp">上传新版本</button>
       <button class="pill ghost" id="mDel" style="color:#e5484d">删除这张卡</button>
     </div>
     <div class="lab">领取记录</div><div id="mClaims"><div class="spin"></div></div>`);
   m.querySelector('#mUp').onclick = () => { m.remove(); startUpdate(c); };
+  m.querySelector('#mEd').onclick = () => { m.remove(); editCard(c); };
   m.querySelector('#mDel').onclick = async () => {
     if (!confirm(`删除「${c.name}」？已发出去的带锁卡将无法再解锁。`)) return;
     try { await api(`/api/cards?id=${encodeURIComponent(c.id)}`, { method: 'DELETE' }); m.remove(); toast('已删除'); loadMine(); } catch { toast('删除失败'); }
@@ -400,7 +441,7 @@ async function openMine(c) {
       <div class="cav" style="${x.avatar ? `background-image:url('${esc(x.avatar)}')` : ''}">${x.avatar ? '' : esc((x.nick || x.name || '?').trim().slice(0, 1))}</div>
       <div class="cinfo"><div class="cn">${esc(x.nick || x.name || '未知')}${x.username ? ` <small>@${esc(x.username)}</small>` : ''}</div>
       <div class="cid">${x.user_id ? `ID ${esc(x.user_id)}` : '密码解锁'} · v${x.version} · ${x.type === 'file' ? '解锁版' : x.type === 'download' ? '下载带锁卡' : x.type === 'password' ? '密码解锁' : '酒馆解锁'}</div></div>
-      <div class="cr"><div class="ct">${fmtTime(x.at)}</div>${/^\d{15,22}$/.test(x.user_id || '') ? `<div class="cblk${x.blocked ? ' on' : ''}" data-id="${esc(x.user_id)}" data-name="${esc(x.nick || x.name || '')}">${x.blocked ? '已拉黑' : '拉黑'}</div>` : ''}</div></div>`).join('') : '<div class="hint">还没有人领取</div>';
+      <div class="cr"><div class="ct">${fmtTime(x.at)}</div>${/^\d{15,22}$/.test(x.user_id || '') && !(ME && ME.id === x.user_id) ? `<div class="cblk${x.blocked ? ' on' : ''}" data-id="${esc(x.user_id)}" data-name="${esc(x.nick || x.name || '')}">${x.blocked ? '已拉黑' : '拉黑'}</div>` : ''}</div></div>`).join('') : '<div class="hint">还没有人领取</div>';
     m.querySelectorAll('.cblk').forEach(el => el.onclick = async () => {
       const id = el.dataset.id, nm = el.dataset.name || id, on = el.classList.contains('on');
       if (!confirm(on ? `解除对「${nm}」的拉黑？` : `拉黑「${nm}」？\n他将不能再解锁或下载你的任何卡。`)) return;
