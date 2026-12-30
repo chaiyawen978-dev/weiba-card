@@ -382,10 +382,25 @@
     }
   }
 
-  function startVerify(card, isUpdate) {
+  const guildsOf = card => Array.isArray(card.lock.guilds) && card.lock.guilds.length ? card.lock.guilds : (card.lock.guild_id ? [{ id: card.lock.guild_id, name: card.lock.guild_name || '社区' }] : []);
+  // 多个社区：让玩家选用哪个社区验证
+  function chooseGuild(card, isUpdate) {
+    const gs = guildsOf(card);
+    if (gs.length <= 1) return startVerify(card, isUpdate, gs[0] && gs[0].id);
+    modal({
+      title: '选择验证的社区',
+      body: '任选一个你所在的社区，验证身份组就能解锁',
+      buttons: [...gs.map((g, i) => ({ text: `用「${g.name}」验证`, primary: i === 0, alt: i > 0, onClick: () => startVerify(card, isUpdate, g.id) })),
+        ...(card.lock.lock_type === 'multi' ? [{ text: '输入密码', alt: true, onClick: () => askPassword(card, isUpdate) }] : []),
+        { text: '暂不解锁', close: true }],
+    });
+  }
+  function startVerify(card, isUpdate, gid) {
     const { lock } = card;
     const nonce = newNonce();
-    const url = `${lock.server}/auth/start?card=${encodeURIComponent(lock.card_id)}&nonce=${nonce}`;
+    const g = guildsOf(card).find(x => x.id === gid);
+    if (g) { CUR.guild = g.name; CUR.gid = g.id; }
+    const url = `${lock.server}/auth/start?card=${encodeURIComponent(lock.card_id)}&nonce=${nonce}${gid ? `&g=${gid}` : ''}`;
     const win = W.open(url, 'dccl_auth', 'width=480,height=720');
     let cancelled = false;
     modal({
@@ -405,7 +420,7 @@
         await applyPayload(card, payload, isUpdate);
       } catch (e) {
         console.error('[dc-card-lock]', e);
-        if (!cancelled) modal({ title: '没有完成', body: String(e.message || e), tone: 'err', buttons: [{ text: '重新验证', primary: true, onClick: () => startVerify(card, isUpdate) }, { text: '关闭', close: true }] });
+        if (!cancelled) modal({ title: '没有完成', body: String(e.message || e), tone: 'err', buttons: [{ text: '重新验证', primary: true, onClick: () => chooseGuild(card, isUpdate) }, { text: '关闭', close: true }] });
       } finally {
         W.__dcclBusy = false;
         try { if (win && !win.closed) win.close(); } catch { /* */ }
@@ -415,7 +430,7 @@
 
   // ───────── 密码锁 ─────────
   const isPw = card => card.lock.lock_type === 'password';
-  function beginUnlock(card, isUpdate) { return isPw(card) ? askPassword(card, isUpdate) : startVerify(card, isUpdate); }
+  function beginUnlock(card, isUpdate) { return isPw(card) ? askPassword(card, isUpdate) : chooseGuild(card, isUpdate); }
   function askPassword(card, isUpdate, err, note) {
     modal({ title: isUpdate ? '更新到新版' : '输入密码解锁', body: err || note || '密码由作者提供，输入一次就行', tone: err ? 'err' : '', input: true,
       buttons: [{ text: '解锁', primary: true, onClick: () => submitPassword(card, isUpdate) }, { text: '暂不解锁', close: true }] });
@@ -465,8 +480,8 @@
   function showFail(card, reason, isUpdate) {
     const [title, body] = REASON[reason] || REASON.error;
     const buttons = [];
-    if (reason === 'pending' || reason === 'no_role') buttons.push({ text: '打开社区', primary: true, href: `https://discord.com/channels/${(card.lock.guilds && card.lock.guilds[0] && card.lock.guilds[0].id) || card.lock.guild_id}` });
-    buttons.push({ text: '重新验证', primary: reason !== 'pending' && reason !== 'no_role', alt: reason === 'pending' || reason === 'no_role', onClick: () => startVerify(card, isUpdate) });
+    if (reason === 'pending' || reason === 'no_role') buttons.push({ text: '打开社区', primary: true, href: `https://discord.com/channels/${CUR.gid || (card.lock.guilds && card.lock.guilds[0] && card.lock.guilds[0].id) || card.lock.guild_id}` });
+    buttons.push({ text: '重新验证', primary: reason !== 'pending' && reason !== 'no_role', alt: reason === 'pending' || reason === 'no_role', onClick: () => chooseGuild(card, isUpdate) });
     buttons.push({ text: '关闭', close: true });
     modal({ title, body, tone: 'err', buttons });
   }
@@ -532,6 +547,7 @@
 
     if (isPw(card)) return askPassword(card, false);
     const multi = card.lock.lock_type === 'multi';
+    if (guildsOf(card).length > 1) return chooseGuild(card, false);
     modal({
       title: lockTitle(card),
       body: multi ? `${G()}任一社区的成员都可以解锁\n也可以输入作者给的密码` : `只有${G()}的成员可以解锁，验证一次就行`,
