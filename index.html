@@ -446,9 +446,8 @@ async function doUpload() {
     // 3. 壳卡上传
     const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'image/png', ...auth() }, body: shell });
     if (!r.ok) throw new Error('带锁卡上传失败');
-    // 4. 下载
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([shell], { type: 'image/png' }));
-    a.download = `${(full.name || 'card').replace(/[\\/:*?"<>|]/g, '')}_带锁_v${version}.png`; document.body.appendChild(a); a.click(); a.remove();
+    // 4. 下载（从服务器下，带上下载人标记）
+    await dlShell(id, full.name || 'card', btn);
     toast(UP.update ? `已更新到 v${version}` : '带锁卡已生成，也发到了首页', 3000);
     resetUpload(); go('my');
   } catch (e) {
@@ -479,14 +478,14 @@ $('#fTrace').onchange = async e => {
     const mine = j.hits.filter(h => !h.other);
     sheet(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
       : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
-      : mine.map(h => `<div class="kv"><span>领取人</span><span>${esc(h.name || '未知')}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card)} v${h.version}</span></div><div class="kv"><span>领取时间</span><span>${fmtTime(h.at)}</span></div>`).join('<div style="height:14px"></div>')}`);
+      : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.name || '未知')}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>`).join('<div style="height:14px"></div>')}`);
   } catch (err) { if (err.message !== 'login') toast('查询失败'); }
 };
 function showHelp() {
   sheet(`<h2>使用说明</h2><div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选加锁方式（尾巴镇身份组或密码），点生成。
 2. 带锁卡会自动下载，同时出现在首页。发出去的只是空壳，里面没有人设、开场白和世界书。
 3. 玩家导入后打开，允许酒馆助手运行卡内脚本，验证或输入密码后才解锁。
-4. 每个人解锁到的内容都藏着隐形水印。在别处看到流出的卡，下载后用「查二传」就能查到是谁领的。
+4. 每个人下载的带锁卡和解锁到的内容都藏着隐形水印。在闲鱼等地方看到倒卖的卡，买下文件用「查二传」就能查到是谁的账号。
 5. 解锁后的卡只认解锁那台酒馆，导出给别人打开会变回空壳。
 6. 有新版本就在「我的卡」里上传新版本，玩家打开时会收到更新提示。</div>`);
 }
