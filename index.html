@@ -91,6 +91,11 @@ textarea.inp{min-height:70px;resize:vertical}
 /* 底部弹层 */
 .mask{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.28);display:flex;align-items:flex-end;justify-content:center;animation:fd .18s}
 .sheet{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:#fff;border-radius:20px 20px 0 0;padding:10px 20px calc(24px + env(safe-area-inset-bottom));animation:up .22s}
+.sub{position:fixed;inset:0;z-index:60;background:#fff;overflow:auto;padding:0 20px calc(24px + env(safe-area-inset-bottom));animation:slin .22s}
+.sub .shd{position:sticky;top:0;z-index:2;background:#fff;display:flex;align-items:center;gap:6px;height:54px;margin:0 -20px;padding:0 12px;border-bottom:1px solid #f0f0f0}
+.sub .shd b{font-size:17px;font-weight:700}.sub .back{width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1;color:#333;cursor:pointer}
+.sub .sbody{padding-top:14px;max-width:560px;margin:0 auto}
+@keyframes slin{from{transform:translateX(30%);opacity:.4}to{transform:none;opacity:1}}
 .sheet .bar{width:36px;height:4px;border-radius:2px;background:#e5e5e5;margin:0 auto 14px}
 .sheet .big{width:150px;aspect-ratio:3/4;border-radius:16px;background:#f4f4f6 center/cover no-repeat;margin:4px auto 0}
 .sheet h2{text-align:center;margin:14px 0 2px;font-size:19px}
@@ -165,7 +170,7 @@ textarea.inp{min-height:70px;resize:vertical}
 
   <div class="page hide" id="p-me">
     <div class="me"><div class="av" id="meAv"></div><div class="nm" id="meNm"></div></div>
-    <div class="item" onclick="$('#fTrace').click()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
+    <div class="item" onclick="showTrace()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
     <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
@@ -356,6 +361,20 @@ async function delComm(id, m) {
   try { await api('/api/communities?id=' + encodeURIComponent(id), { method: 'DELETE' }); await loadComms(); m.remove(); COMM = ''; renderHome(); toast('已删除'); }
   catch (e) { if (e.message !== 'login') toast('删除失败'); }
 }
+// 单独一页（从右边滑进来，左上角返回；手机返回键也能退）
+function subpage(title, html) {
+  const m = document.createElement('div'); m.className = 'sheet sub';
+  m.innerHTML = `<div class="shd"><div class="back">‹</div><b>${esc(title)}</b></div><div class="sbody">${html}</div>`;
+  const close = () => { if (m.isConnected) m.remove(); };
+  m.querySelector('.back').onclick = () => { if (history.state && history.state.sub) history.back(); else close(); };
+  m.__close = close;
+  const rm = m.remove.bind(m);
+  m.remove = () => { rm(); if (history.state && history.state.sub === m.__id) history.back(); };
+  m.__id = Date.now() + Math.random();
+  history.pushState({ sub: m.__id }, '');
+  document.body.appendChild(m); return m;
+}
+window.addEventListener('popstate', () => { const subs = document.querySelectorAll('.sub'); const top = subs[subs.length - 1]; if (top) { top.__close(); } });
 function sheet(html) {
   const m = document.createElement('div'); m.className = 'mask';
   m.innerHTML = `<div class="sheet"><div class="bar"></div>${html}</div>`;
@@ -385,7 +404,7 @@ async function loadMine() {
 }
 // 编辑：名字、封面、简介、解锁方式、全部角色内容和世界书都能改，不用重新开卡
 async function editCard(c) {
-  const m = sheet(`<h2>编辑「${esc(c.name)}」</h2><div id="edBody"><div class="spin"></div></div>`);
+  const m = subpage(`编辑「${c.name}」`, `<div id="edBody"><div class="spin"></div></div>`);
   let src;
   try { src = await api(`/api/source?id=${encodeURIComponent(c.id)}`); } catch { m.remove(); return toast('读取失败'); }
   const D = JSON.parse(JSON.stringify(src.data || {}));
@@ -775,8 +794,14 @@ async function dlUnlocked(id, name, hasPw, btn, needGuild) {
 }
 
 // ───────── 溯源 ─────────
+let TRACE_PG = null;
+function showTrace() {
+  TRACE_PG = subpage('查二传', `<div class="intro" style="text-align:left">在别处看到你的卡被传出来，把那个文件（PNG 或 JSON）选进来，就能查到是谁领取后流出的，并可一键拉黑。</div>
+    <div class="center"><button class="pill" onclick="$('#fTrace').click()">选择卡文件</button></div><div id="trRes"></div>`);
+}
 $('#fTrace').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const out = html => { const box = TRACE_PG && TRACE_PG.isConnected && TRACE_PG.querySelector('#trRes'); if (box) { box.innerHTML = html; return box; } return sheet(html); };
   try {
     const b = new Uint8Array(await f.arrayBuffer());
     let text = '';
@@ -784,17 +809,17 @@ $('#fTrace').onchange = async e => {
     else text = new TextDecoder().decode(b);
     const j = await api('/api/trace', { method: 'POST', body: text });
     const mine = j.hits.filter(h => !h.other);
-    sheet(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
+    const host = out(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
       : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
       : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card_name || h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>${/^\d{15,22}$/.test(h.user_id || '') && !(ME && ME.id === h.user_id) ? `<div class="center" style="margin-top:10px"><button class="pill ghost tblk" style="color:#e5484d" data-id="${esc(h.user_id)}" data-name="${esc(h.nick || h.name || '')}">拉黑这个人</button></div>` : ''}`).join('<div style="height:14px"></div>')}`);
-    document.querySelectorAll('.tblk').forEach(el => el.onclick = async () => {
+    host.querySelectorAll('.tblk').forEach(el => el.onclick = async () => {
       if (!confirm(`拉黑「${el.dataset.name || el.dataset.id}」？\n他将不能再解锁你的任何卡，已解锁的打开时也会失效。`)) return;
       try { await api('/api/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: el.dataset.id, name: el.dataset.name }) }); el.textContent = '已拉黑'; el.disabled = true; toast('已拉黑'); } catch { toast('操作失败'); }
     });
   } catch (err) { if (err.message !== 'login') toast('查询失败'); }
 };
 async function showBlocks() {
-  const m = sheet(`<h2>黑名单</h2><div class="hint" style="text-align:center">拉黑的人不能解锁你的任何卡，已解锁的打开时也会失效</div>
+  const m = subpage('黑名单', `<div class="hint" style="text-align:center">拉黑的人不能解锁你的任何卡，已解锁的打开时也会失效</div>
     <div style="display:flex;gap:8px;margin:12px 0"><input class="inp" id="bId" inputmode="numeric" placeholder="输入 Discord ID" style="flex:1;margin:0"><button class="pill" id="bAdd" style="margin:0;min-width:auto;padding:0 18px">拉黑</button></div>
     <div id="bList"><div class="spin"></div></div>`);
   const draw = list => {
@@ -813,7 +838,7 @@ async function showBlocks() {
   try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
 }
 function showHelp() {
-  sheet(`<h2>使用说明</h2><div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选加锁方式（尾巴镇身份组或密码），点生成。
+  subpage('使用说明', `<div class="intro" style="text-align:left">1. 在「上传」选一张角色卡，选加锁方式（尾巴镇身份组或密码），点生成。
 2. 带锁卡会自动下载，同时出现在首页。发出去的只是空壳，里面没有人设、开场白和世界书。
 3. 玩家导入后打开，允许酒馆助手运行卡内脚本，验证或输入密码后才解锁。
 4. 每个人下载的带锁卡和解锁到的内容都藏着隐形水印。在闲鱼等地方看到倒卖的卡，买下文件用「查二传」就能查到是谁的账号。
