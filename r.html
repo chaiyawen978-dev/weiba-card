@@ -15,11 +15,14 @@ html,body{margin:0;height:100%;background:#fff;color:#111;font:15px/1.5 -apple-s
 <div class="w"><div class="ic"></div><div class="n">卡 锁</div><div class="t" id="t"></div><div class="s" id="s"></div>
 <a class="b hide" id="c" href="https://discord.com/channels/1379304008157499423" target="_blank" rel="noopener">打开社区</a></div>
 <script>
+const P = new URLSearchParams(location.search);
+const GN = P.get('g') || '尾巴镇', GID = /^\d{15,22}$/.test(P.get('gid') || '') ? P.get('gid') : '1379304008157499423';
+document.getElementById('c').href = 'https://discord.com/channels/' + GID;
 const T = {
   verified: ['验证通过', '回到酒馆就解锁好了，这个窗口会自动关闭'],
-  not_member: ['你还不是「尾巴镇」的成员', '这张卡只对尾巴镇社区成员开放'],
-  pending: ['还差一步', '你已经在尾巴镇里了，完成社区验证后\n回到酒馆再点一次「重新验证」'],
-  no_role: ['还差一步', '你在尾巴镇里了，但还没有「成员」身份组\n完成社区验证后回到酒馆再点一次「重新验证」'],
+  not_member: [`你还不是「${GN}」的成员`, `这张卡只对${GN}社区成员开放`],
+  pending: ['还差一步', `你已经在${GN}里了，完成社区验证后\n回到酒馆再点一次「重新验证」`],
+  no_role: ['还差一步', `你在${GN}里了，但还没有需要的身份组\n拿到后回到酒馆再点一次「重新验证」`],
   denied: ['已取消', '回到酒馆可以重新验证'],
   expired: ['这次验证已失效', '回到酒馆重新验证'],
   error: ['Discord 暂时没有响应', '稍后回到酒馆重新验证'],
