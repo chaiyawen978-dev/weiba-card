@@ -177,6 +177,7 @@ textarea.inp{min-height:70px;resize:vertical}
     <div class="item" onclick="showTrace()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
     <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
+    <div class="item" onclick="showBackup()"><span>原卡备份</span><span>›</span></div>
     <div class="item" onclick="showLog()"><span>更新日志</span><span id="logV" style="color:#aaa;font-size:13px">›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
     <div class="item red" onclick="logout()"><span>退出登录</span><span></span></div>
@@ -855,8 +856,63 @@ async function showBlocks() {
   };
   try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
 }
+// 原卡备份：作者下载自己卡的原始版本（没有锁、没有水印）
+function makeZip(files) { // [{name, data:Uint8Array}]，只打包不压缩
+  const enc = new TextEncoder(), loc = [], cen = []; let off = 0;
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true);
+    loc.push(new Uint8Array(h.buffer), nm, f.data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + sz;
+  }
+  const cs = cen.reduce((a, p) => a + p.length, 0);
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  return new Blob([...loc, ...cen, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+const safeName = n => String(n || 'card').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) || 'card';
+function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+async function originalFiles(c, prefix = '') {
+  const src = await api(`/api/source?id=${encodeURIComponent(c.id)}`);
+  const r = await fetch(`${API}/api/shell?id=${encodeURIComponent(c.id)}&raw=1`, { headers: auth() });
+  let png;
+  if (r.ok) png = new Uint8Array(await r.arrayBuffer()); else png = await canvasPng(await placeholderImg(src.data && src.data.name), 600);
+  const data = JSON.parse(JSON.stringify(src.data || {}));
+  const worlds = src.worlds || [];
+  if (worlds.length) { data.extensions = data.extensions || {}; data.extensions.world = worlds[0].name; }
+  const v3 = { spec: 'chara_card_v3', spec_version: '3.0', data };
+  const v2 = { spec: 'chara_card_v2', spec_version: '2.0', data };
+  const base = `${prefix}${safeName(data.name || c.name)}_v${src.version}`;
+  const out = [{ name: `${base}.png`, data: writePngCard(png, JSON.stringify(v2), JSON.stringify(v3)) }];
+  worlds.forEach(w => out.push({ name: `${prefix}${safeName(w.name)}_世界书.json`, data: new TextEncoder().encode(JSON.stringify(w.data, null, 2)) }));
+  return out;
+}
+function showBackup() {
+  const m = subpage('原卡备份', `<div class="intro" style="text-align:left">下载你上传过的卡的原始版本：没有锁、没有水印，和你上传时一样，能直接导入酒馆。外置世界书会一起打包。</div>
+    <div class="center"><button class="pill" id="bkAll">全部打包下载</button></div><div id="bkList"><div class="spin"></div></div>`);
+  const list = m.querySelector('#bkList');
+  (async () => {
+    try { const j = await api('/api/my'); MINE = j.cards || MINE; } catch {}
+    if (!MINE.length) { list.innerHTML = '<div class="empty">还没有上传过卡</div>'; m.querySelector('#bkAll').classList.add('hide'); return; }
+    list.innerHTML = MINE.map((c, i) => `<div class="row"><div class="th" style="background-image:url('${esc(c.thumb)}')"></div><div class="tx"><b>${esc(c.name)}</b><small>v${c.version}</small></div><button class="mini" data-i="${i}">下载</button></div>`).join('');
+    list.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+      const c = MINE[+b.dataset.i]; b.disabled = true; b.textContent = '准备中';
+      try { const fs = await originalFiles(c); if (fs.length === 1) saveBlob(new Blob([fs[0].data], { type: 'image/png' }), fs[0].name); else saveBlob(makeZip(fs), `${safeName(c.name)}_原卡.zip`); toast('已下载'); }
+      catch (e) { toast(e.message || '下载失败'); } finally { b.disabled = false; b.textContent = '下载'; }
+    });
+  })();
+  m.querySelector('#bkAll').onclick = async ev => {
+    const b = ev.target; b.disabled = true; let all = [];
+    try {
+      for (let i = 0; i < MINE.length; i++) { b.textContent = `正在打包 ${i + 1}/${MINE.length}`; all = all.concat(await originalFiles(MINE[i], `${safeName(MINE[i].name)}/`)); }
+      const d = new Date(); saveBlob(makeZip(all), `卡锁原卡备份_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.zip`); toast('已下载');
+    } catch (e) { toast(e.message || '打包失败'); } finally { b.disabled = false; b.textContent = '全部打包下载'; }
+  };
+}
 // 更新日志（新的在前）
 const CHANGELOG = [
+  { v: '2.7', d: '2026-12-30', t: '原卡备份', items: ['「我的」里新增「原卡备份」', '每张卡都能下载原始版本：没有锁、没有水印，能直接导入酒馆', '外置世界书会和卡一起打包', '一键把所有卡打包成一个压缩包下载，防止本地文件丢失'] },
   { v: '2.6', d: '2026-12-30', t: '页面整理', items: ['「我的」里的查二传、黑名单、使用说明改成单独页面，左上角返回，手机返回键也能退', '卡片编辑改成整页，内容多也好改', '新增「更新日志」，每次更新后第一次打开会提示这次改了什么', '使用说明按现在的功能重写'] },
   { v: '2.5', d: '2026-12-30', t: '内容加密和脚本自动更新', items: ['解锁后的人设、开场白、世界书正文都加密保存，钥匙只在解锁它的酒馆里；导出、倒卖出去打开都是空白', '聊天时才临时解密，生成完立刻清掉，人设和世界书照常生效', '卡内验证脚本会自动更新到最新版，以后加的新功能旧卡也能用上', '查二传结果显示昵称和 @用户名，并可一键拉黑', '新增黑名单页：查看、解除，也能手动输入 Discord ID 拉黑', '上传新版本时可以写更新说明，玩家收到更新提示时能看到'] },
   { v: '2.4', d: '2026-12-30', t: '卡片编辑', items: ['不用重新开卡，直接在「我的卡」里编辑', '名字、封面、简介、人设、性格、场景、开场白、备选开场白、对话示例、系统提示、作者备注都能改', '世界书每一条都能改名、改关键词、改正文，也能增删', '解锁方式可以随时增删社区、加密码或改密码', '只改简介和解锁方式不升版本；改了内容会升一版，玩家收到更新提示'] },
