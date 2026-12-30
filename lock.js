@@ -329,6 +329,7 @@
     get pending() { return ['还差一步', `你已经在${G()}里了，但还没完成社区验证\n去社区完成验证后，再点一次「重新验证」`]; },
     get no_role() { return ['还差一步', `你在${G()}里了，但还没有需要的身份组\n拿到后再点一次「重新验证」`]; },
     denied: ['已取消', '你取消了 Discord 授权。'],
+    blocked: ['无法解锁', '作者已停止向你提供这张卡。'],
     error: ['Discord 暂时没有响应', '请稍后再试。'],
     expired: ['这次验证已失效', '请重新验证。'],
     timeout: ['等待超时', '没有收到验证结果，请重新验证。'],
@@ -387,7 +388,7 @@
   async function claim(server, nonce, ticket, cardId) {
     const r = await fetch(`${server}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce, ticket, card: cardId }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) throw new Error(j.error === 'already_claimed' ? '这次验证已经领取过了' : '领取内容失败');
+    if (!r.ok || !j.ok) throw new Error(j.error === 'already_claimed' ? '这次验证已经领取过了' : j.error === 'blocked' ? '作者已停止向你提供这张卡' : '领取内容失败');
     if (j.card_id !== cardId || !j.data) throw new Error('领取到的内容不对');
     return j;
   }
