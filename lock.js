@@ -516,6 +516,17 @@
     modal({ title, body, tone: 'err', buttons });
   }
 
+  function wmCodes(text) {
+    const A = ['\u200b', '\u200c', '\u200d', '\u2060'], out = new Set();
+    const re = /\u2063([\u200b\u200c\u200d\u2060]{32})\u2064/g;
+    let m;
+    while ((m = re.exec(String(text || '')))) {
+      let h = '';
+      for (let i = 0; i < 32; i += 2) h += ((A.indexOf(m[1][i]) << 2) | A.indexOf(m[1][i + 1])).toString(16);
+      out.add(h);
+    }
+    return [...out].slice(0, 4);
+  }
   // ───────── 入口 ─────────
   async function main() {
     if (W.__dcclBusy) return;
@@ -545,12 +556,25 @@
         try { await post('/api/characters/merge-attributes', { avatar: card.avatar, data: { extensions: { dc_lock: { ...lock, bind: mine } } } }); } catch { /* */ }
       }
       remember(lock.card_id, card.avatar);
+      // 每次打开都核对一次：领取人被作者拉黑就收回（离线时不处理）
+      let meta = null;
+      try {
+        let wm = '';
+        try { const full = await getCharacter(card.avatar); wm = wmCodes(full && full.data && full.data.description).join(','); } catch { /* */ }
+        const r = await fetch(`${lock.server}/card/meta?card=${encodeURIComponent(lock.card_id)}${wm ? `&wm=${wm}` : ''}`, { cache: 'no-store' });
+        if (r.ok) meta = await r.json();
+      } catch { /* 离线 */ }
+      if (meta && meta.revoked) {
+        W.__dcclBusy = true;
+        try { await relock(card); } finally { W.__dcclBusy = false; }
+        await syncTH(card.avatar, { scripts: card.self ? [card.self] : [], variables: {} });
+        modal({ title: '无法使用', body: '作者已停止向你提供这张卡', tone: 'err', buttons: [{ text: '关闭', close: true }] });
+        return;
+      }
       if (W.__dcclPrompted[lock.card_id]) return;
       W.__dcclPrompted[lock.card_id] = true;
       try {
-        const r = await fetch(`${lock.server}/card/meta?card=${encodeURIComponent(lock.card_id)}`, { cache: 'no-store' });
-        if (!r.ok) return;
-        const meta = await r.json();
+        if (!meta) return;
         if (Number.isInteger(meta.version) && meta.version > (lock.unlocked_version || 0)) {
           modal({
             title: '这张卡有新版本',
