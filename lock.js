@@ -13,7 +13,7 @@
   const WAIT_MAX_MS = 10 * 60 * 1000;
   W.__dcclPrompted = W.__dcclPrompted || {};
   // 脚本版本：服务器上有更新的版本时，打开卡就自动换成新脚本运行（旧卡也能用上新功能）
-  const LOCK_VER = 2;
+  const LOCK_VER = 3;
 
   // ───────── 酒馆接口 ─────────
   const post = (url, body) => fetch(url, { method: 'POST', headers: ST().getRequestHeaders(), body: JSON.stringify(body) });
@@ -71,21 +71,113 @@
 
   const STR_FIELDS = { description: '', personality: '', scenario: '', first_mes: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '' };
 
+  // ───────── 内容加密：卡文件里只存密文，钥匙只在解锁它的酒馆里 ─────────
+  // 聊天生成时才把明文放进内存，生成完立刻清掉；导出、倒卖出去的卡打开都是空白
+  const SECRET = ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions'];
+  const ENC_TEXT = '（内容已加密，只能在解锁它的酒馆里使用）';
+  const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const fromB64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+  async function encSecrets(obj) {
+    const raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+    return { k: toB64(raw), iv: toB64(iv), ct: toB64(ct) };
+  }
+  async function decSecrets(enc, k) {
+    const key = await crypto.subtle.importKey('raw', fromB64(k), 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(enc.iv) }, key, fromB64(enc.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function blankWorld(w) {
+    const c = JSON.parse(JSON.stringify(w || { entries: {} }));
+    for (const e of Object.values(c.entries || {})) if (e && typeof e === 'object') e.content = '';
+    return c;
+  }
+  let WI = null;
+  const wiMod = async () => WI || (WI = await W.Function('return import("/scripts/world-info.js")')());
+  function keyStore() { const s = settings(); s.keys = s.keys || {}; return s.keys; }
+  function blankFields(ch) {
+    for (const k of SECRET) { const v = k === 'description' || k === 'first_mes' ? ENC_TEXT : ''; if (k in ch || k === 'description' || k === 'first_mes') ch[k] = v; if (ch.data) ch.data[k] = v; }
+    if (ch.data) { ch.data.alternate_greetings = []; if (ch.data.extensions) delete ch.data.extensions.depth_prompt; }
+  }
+  function fillFields(ch, S) {
+    for (const k of SECRET) { ch[k] = S[k] ?? ''; if (ch.data) ch.data[k] = S[k] ?? ''; }
+    if (ch.data) {
+      ch.data.alternate_greetings = Array.isArray(S.alternate_greetings) ? S.alternate_greetings : [];
+      if (S.depth_prompt) { ch.data.extensions = ch.data.extensions || {}; ch.data.extensions.depth_prompt = S.depth_prompt; }
+    }
+  }
+  // 事件只在酒馆主页面挂一次，状态放在 W 上，脚本重载也不会重复挂
+  function installEncHooks() {
+    if (W.__dcclEncHooks === LOCK_VER) return;
+    const c = ST(), es = c.eventSource, et = c.eventTypes || c.event_types || {};
+    for (const [ev, fn] of W.__dcclEncH || []) { try { es.removeListener(ev, fn); } catch { /* */ } }
+    W.__dcclEncHooks = LOCK_VER;
+    W.__dcclEncMap = W.__dcclEncMap || {};
+    const cur = () => { const x = ST(); if (x.groupId || x.characterId === undefined || x.characterId === null) return null; return x.characters[x.characterId] || null; };
+    const fill = async () => {
+      const ch = cur(); const S = ch && W.__dcclEncMap[ch.avatar];
+      if (!S) return;
+      fillFields(ch, S); ch.__dcclFilled = true;
+      // 只在拼提示词那一下需要明文：拼完（或最多 20 秒后）就清掉
+      W.clearTimeout(W.__dcclClrT); W.__dcclClrT = W.setTimeout(() => { clear(); }, 20000);
+      const names = Object.keys(S.worlds || {});
+      if (names.length) {
+        try { const m = await wiMod(); for (const n of names) m.worldInfoCache.set(n, JSON.parse(JSON.stringify(S.worlds[n]))); W.__dcclWIFilled = names; } catch (e) { console.warn('[dc-card-lock] 世界书解密失败', e); }
+      }
+    };
+    const clear = async () => {
+      for (const ch of ST().characters || []) if (ch && ch.__dcclFilled) { blankFields(ch); delete ch.__dcclFilled; }
+      const names = W.__dcclWIFilled || [];
+      if (names.length) { W.__dcclWIFilled = []; try { const m = await wiMod(); for (const n of names) m.worldInfoCache.delete(n); } catch { /* */ } }
+    };
+    const onChat = () => {
+      clear();
+      W.setTimeout(() => {
+        const x = ST(), ch = cur(), S = ch && W.__dcclEncMap[ch.avatar];
+        if (S) fixGreeting({ id: x.characterId }, S).catch(() => { /* */ });
+      }, 400);
+    };
+    W.__dcclEncH = [
+      [et.GENERATION_STARTED || 'generation_started', fill],
+      [et.GENERATION_ENDED || 'generation_ended', clear],
+      [et.GENERATION_STOPPED || 'generation_stopped', clear],
+      [et.GENERATE_AFTER_DATA || 'generate_after_data', clear],
+      [et.CHAT_CHANGED || 'chat_id_changed', onChat],
+    ];
+    for (const [ev, fn] of W.__dcclEncH) es.on(ev, fn);
+  }
+  // 新开的聊天：开场白是占位文字，换成真的
+  async function fixGreeting(card, S) {
+    const c = ST(), chat = c.chat;
+    if (String(c.characterId) !== String(card.id) || !Array.isArray(chat) || chat.length !== 1 || chat[0].is_user) return;
+    if (String(chat[0].mes || '').trim() !== ENC_TEXT) return;
+    const sub = t => (typeof c.substituteParams === 'function' ? c.substituteParams(String(t || '')) : String(t || ''));
+    const first = sub(S.first_mes), alts = (Array.isArray(S.alternate_greetings) ? S.alternate_greetings : []).map(sub);
+    chat[0].mes = first; chat[0].swipes = [first, ...alts]; chat[0].swipe_id = 0; chat[0].swipe_info = chat[0].swipes.map(() => ({}));
+    await c.saveChat();
+    if (typeof c.reloadCurrentChat === 'function') await c.reloadCurrentChat();
+  }
+
   async function writeUnlocked(avatar, payload, lock, selfScript) {
     const { card_id: cardId, version, data, worlds } = payload;
 
     // 1. 世界书：外置的逐本写入；内嵌的按酒馆原生「导入卡内世界书」方式转成一本
-    const written = [];
+    // 世界书文件里只留关键词，正文清空；正文随密文保存，生成时才放进内存
+    const written = [], worldPlain = {};
     for (const w of worlds || []) {
       const name = await pickWorldName(w.name, cardId);
-      await writeWorld(name, w.data, cardId);
+      await writeWorld(name, blankWorld(w.data), cardId);
+      worldPlain[name] = w.data;
       written.push(name);
     }
     let embedded = null;
     const book = data.character_book;
     if (book && Array.isArray(book.entries) && book.entries.length && typeof ST().convertCharacterBook === 'function') {
       embedded = await pickWorldName(book.name || `${data.name || '角色'}的世界书`, cardId);
-      await writeWorld(embedded, ST().convertCharacterBook(book), cardId);
+      const conv = ST().convertCharacterBook(book);
+      await writeWorld(embedded, blankWorld(conv), cardId);
+      worldPlain[embedded] = conv;
     }
     const primary = written[0] || embedded;
     const extra = [...written.slice(1), ...(written.length && embedded ? [embedded] : [])];
@@ -107,16 +199,26 @@
     th.scripts = (Array.isArray(th.scripts) ? th.scripts : []).filter(s => !(s && s.id === selfScript.id));
     th.scripts.push(selfScript);
     ext.tavern_helper = th;
-    ext.dc_lock = { ...lock, shell: false, unlocked_version: version, unlocked_at: Date.now(), bind: await bindHash(cardId) };
+    const secrets = { alternate_greetings: Array.isArray(data.alternate_greetings) ? data.alternate_greetings : [], depth_prompt: ext.depth_prompt || null, worlds: worldPlain };
+    for (const k of SECRET) secrets[k] = data[k] ?? '';
+    const kid = String(Date.now());
+    const enc = await encSecrets(secrets);
+    delete ext.depth_prompt;
+    ext.dc_lock = { ...lock, shell: false, unlocked_version: version, unlocked_at: Date.now(), bind: await bindHash(cardId),
+      enc: { kid, iv: enc.iv, ct: enc.ct }, wm: wmCodes(String(data.description || '') + String(data.creator_notes || '')) };
+    keyStore()[`${cardId}:${kid}`] = enc.k;
+    ST().saveSettingsDebounced();
 
+    const pub = { ...data };
+    for (const k of SECRET) pub[k] = k === 'description' || k === 'first_mes' ? ENC_TEXT : '';
+    delete pub.character_book;
     const update = {
       avatar,
       name: data.name,
-      description: data.description ?? '', personality: data.personality ?? '', scenario: data.scenario ?? '',
-      first_mes: data.first_mes ?? '', mes_example: data.mes_example ?? '',
+      description: ENC_TEXT, personality: '', scenario: '', first_mes: ENC_TEXT, mes_example: '',
       creatorcomment: data.creator_notes ?? '',
       tags: Array.isArray(data.tags) ? data.tags : [],
-      data: { ...STR_FIELDS, alternate_greetings: [], ...data, extensions: ext },
+      data: { ...STR_FIELDS, ...pub, alternate_greetings: [], extensions: ext },
     };
     if (!data.name) { delete update.name; delete update.data.name; }
     r = await post('/api/characters/merge-attributes', update);
@@ -129,15 +231,17 @@
     const back = await getCharacter(avatar);
     if (!back || !back.data) throw new Error('写入后读不到角色卡');
     for (const k of Object.keys(STR_FIELDS)) {
-      if (k in data && (back.data[k] ?? '') !== (data[k] ?? '')) throw new Error(`字段 ${k} 写入后不一致`);
+      if (k in pub && (back.data[k] ?? '') !== (pub[k] ?? '')) throw new Error(`字段 ${k} 写入后不一致`);
     }
-    if ((data.alternate_greetings || []).length !== (back.data.alternate_greetings || []).length) throw new Error('开场白数量不一致');
-    if (book && ((back.data.character_book || {}).entries || []).length !== (book.entries || []).length) throw new Error('内嵌世界书条目数不一致');
+    const bl = (back.data.extensions || {}).dc_lock || {};
+    if (!bl.enc || bl.enc.ct !== enc.ct) throw new Error('加密内容写入失败');
+    const chk = await decSecrets(bl.enc, enc.k);
+    if (chk.description !== secrets.description || (chk.alternate_greetings || []).length !== secrets.alternate_greetings.length) throw new Error('加密内容核对失败');
     const be = back.data.extensions || {};
     if (((data.extensions || {}).regex_scripts || []).length !== (be.regex_scripts || []).length) throw new Error('正则数量不一致');
     if (primary && be.world !== primary) throw new Error('世界书绑定失败');
     if (!be.dc_lock || be.dc_lock.shell !== false || be.dc_lock.unlocked_version !== version) throw new Error('解锁标记写入失败');
-    return { world: primary, extra, th };
+    return { world: primary, extra, th, secrets };
   }
 
   // 其余世界书用酒馆原生的「角色附加世界书」绑定（在酒馆主页面的模块实例里改）
@@ -231,7 +335,9 @@
     for (const k of Object.keys(STR_FIELDS)) clear.data[k] = UNSET;
     await post('/api/characters/merge-attributes', clear);
     const lock = { ...card.lock, shell: true };
-    delete lock.bind; delete lock.unlocked_version; delete lock.unlocked_at;
+    if (lock.enc && lock.enc.kid) { delete keyStore()[`${lock.card_id}:${lock.enc.kid}`]; ST().saveSettingsDebounced(); }
+    if (W.__dcclEncMap) delete W.__dcclEncMap[card.avatar];
+    delete lock.bind; delete lock.unlocked_version; delete lock.unlocked_at; delete lock.enc; delete lock.wm;
     await post('/api/characters/merge-attributes', {
       avatar: card.avatar,
       description: LOCK_TEXT, personality: '', scenario: '', first_mes: LOCK_TEXT, mes_example: '',
@@ -494,6 +600,8 @@
     if (!self) throw new Error('找不到验证脚本本身');
     const w = await writeUnlocked(card.avatar, payload, { card_id: lock.card_id, server: lock.server, name: lock.name, guild_id: lock.guild_id, guild_name: lock.guild_name || '', guilds: lock.guilds || null, lock_type: lock.lock_type || 'role' }, self);
     await bindExtraWorlds(card.avatar, w.extra);
+    if (lock.enc && lock.enc.kid) delete keyStore()[`${lock.card_id}:${lock.enc.kid}`];
+    installEncHooks(); W.__dcclEncMap[card.avatar] = w.secrets;
     remember(lock.card_id, card.avatar);
     W.__dcclPrompted[lock.card_id] = true;
     modal({
@@ -584,7 +692,10 @@
       let meta = null;
       try {
         let wm = '';
-        try { const full = await getCharacter(card.avatar); wm = wmCodes(full && full.data && full.data.description).join(','); } catch { /* */ }
+        try {
+          const full = await getCharacter(card.avatar);
+          wm = (Array.isArray(lock.wm) && lock.wm.length ? lock.wm : wmCodes(full && full.data && (String(full.data.description || '') + String(full.data.creator_notes || '')))).join(',');
+        } catch { /* */ }
         const r = await fetch(`${lock.server}/card/meta?card=${encodeURIComponent(lock.card_id)}${wm ? `&wm=${wm}` : ''}`, { cache: 'no-store' });
         if (r.ok) meta = await r.json();
       } catch { /* 离线 */ }
@@ -594,6 +705,23 @@
         await syncTH(card.avatar, { scripts: card.self ? [card.self] : [], variables: {} });
         modal({ title: '无法使用', body: '作者已停止向你提供这张卡', tone: 'err', buttons: [{ text: '关闭', close: true }] });
         return;
+      }
+      if (lock.enc) {
+        const k = keyStore()[`${lock.card_id}:${lock.enc.kid}`];
+        let S = null;
+        if (k) { try { S = await decSecrets(lock.enc, k); } catch { S = null; } }
+        if (!S) {
+          // 钥匙不在这个酒馆（比如酒馆设置被重置）：变回空壳，重新解锁一次
+          W.__dcclBusy = true;
+          try { await relock(card); } finally { W.__dcclBusy = false; }
+          card.lock = { ...lock, shell: true };
+          await syncTH(card.avatar, { scripts: card.self ? [card.self] : [], variables: {} });
+          if (isPw(card)) askPassword(card, false, '', '需要重新解锁一次');
+          else modal({ title: lockTitle(card), body: '需要重新验证一次', buttons: [{ text: lockBtn(card), primary: true, onClick: () => beginUnlock(card, false) }, { text: '暂不解锁', close: true }] });
+          return;
+        }
+        installEncHooks(); W.__dcclEncMap[card.avatar] = S;
+        try { await fixGreeting(card, S); } catch { /* */ }
       }
       if (W.__dcclPrompted[lock.card_id]) return;
       W.__dcclPrompted[lock.card_id] = true;
