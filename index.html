@@ -179,9 +179,6 @@ textarea.inp{min-height:70px;resize:vertical}
     <div class="me"><div class="av" id="meAv"></div><div class="nm" id="meNm"></div></div>
     <div class="item" onclick="showTrace()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
-    <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
-    <div class="item" onclick="showQQ()"><span>QQ 机器人</span><span>›</span></div>
-    <div class="item" onclick="showEvidence()"><span>二传证据</span><span>›</span></div>
     <div class="item" onclick="showBackup()"><span>原卡备份</span><span>›</span></div>
     <div class="item" onclick="showLog()"><span>更新日志</span><span id="logV" style="color:#aaa;font-size:13px">›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
@@ -253,7 +250,7 @@ async function boot() {
   const cm = location.hash.match(/[#&]ct=([^&]+)/);
   if (cm) sessionStorage.setItem('wb_ct', decodeURIComponent(cm[1]));
   const hm = location.hash.match(/[#&]t=([^&]+)/);
-  if (hm) { TOKEN = decodeURIComponent(hm[1]); localStorage.setItem('wb_t', TOKEN); history.replaceState(null, '', location.pathname); }
+  if (hm) { TOKEN = decodeURIComponent(hm[1]); localStorage.setItem('wb_t', TOKEN); history.replaceState(null, '', location.pathname); const bk = localStorage.getItem('wb_back'); if (bk && /^https:\/\/chaiyawen978-dev\.github\.io\//.test(bk)) { localStorage.removeItem('wb_back'); location.replace(bk); return; } }
   $('#glogin').href = API + '/site/login';
   const wantCard = qs0.get('card') || '';
   let ok = false;
@@ -839,7 +836,7 @@ $('#fTrace').onchange = async e => {
     const j = await api('/api/trace', { method: 'POST', body: text });
     const mine = j.hits.filter(h => !h.other);
     let evNote = '';
-    if (mine.length) { try { await api(`/api/evidence?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: b }); evNote = '<div class="hint" style="text-align:center;margin-top:12px">已保存为证据，可在「我的 → 二传证据」查看</div>'; } catch { } }
+    if (mine.length) { try { await api(`/api/evidence?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: b }); evNote = ''; } catch { } }
     const host = out(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
       : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
       : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card_name || h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>${/^\d{15,22}$/.test(h.user_id || '') && !(ME && ME.id === h.user_id) ? `<div class="center" style="margin-top:10px"><button class="pill ghost tblk" style="color:#e5484d" data-id="${esc(h.user_id)}" data-name="${esc(h.nick || h.name || '')}">拉黑这个人</button></div>` : ''}`).join('<div style="height:14px"></div>')}${evNote}`);
@@ -972,9 +969,6 @@ function showBackup() {
 }
 // 更新日志（新的在前）
 const CHANGELOG = [
-  { v: '3.1', d: '2026-12-30', t: '拉黑写原因，QQ 机器人能直接拉黑', items: ['拉黑时要写原因，黑名单里能看到原因、时间和是在网站还是 QQ 机器人拉黑的', 'QQ 机器人查到二传后，@它 发「拉黑 原因」直接拉黑这个人的 Discord 账号', '也支持「拉黑 DC ID 原因」「解除 DC ID」「黑名单」', '拉黑记录会写进对应的二传证据', '新增「我的 → QQ 机器人」：使用方法和绑定码，只有绑定过的人能在群里拉黑'] },
-  { v: '3.0', d: '2026-12-30', t: '二传证据', items: ['查到你的卡流出时，自动保存证据：原文件、文件指纹、领取人、领取方式和时间、在哪里发现的', '网站查二传和 QQ 机器人查到的都会存', '「我的 → 二传证据」里能下载原文件、直接拉黑、删除', '同一个文件再次出现会记下次数，不会重复存', 'QQ 群里长按卡文件点「回复」再 @机器人，就能查这条消息里的卡'] },
-  { v: '2.9', d: '2026-12-30', t: 'QQ 查二传机器人', items: ['新增 QQ 机器人「卡锁查二传」，可以加进作者自己的群', '群里或私聊发角色卡文件，机器人自动查出是谁领取后流出的', '只对作者自己的卡显示领取人，别人的卡不会泄露信息', '没有水印的普通文件机器人不会打扰'] },
   { v: '2.8', d: '2026-12-30', t: '定时发布', items: ['上传或编辑时可以设定发布时间', '到时间前卡不会出现在别人的首页，别人也不能下载、验证或输密码解锁', '你自己能在首页和「我的卡」看到它，会标出几月几日几点发布', '到时间自动公开，不用再操作'] },
   { v: '2.7', d: '2026-12-30', t: '原卡备份', items: ['「我的」里新增「原卡备份」', '每张卡都能下载原始版本：没有锁、没有水印，能直接导入酒馆', '外置世界书会和卡一起打包', '一键把所有卡打包成一个压缩包下载，防止本地文件丢失'] },
   { v: '2.6', d: '2026-12-30', t: '页面整理', items: ['「我的」里的查二传、黑名单、使用说明改成单独页面，左上角返回，手机返回键也能退', '卡片编辑改成整页，内容多也好改', '新增「更新日志」，每次更新后第一次打开会提示这次改了什么', '使用说明按现在的功能重写'] },
