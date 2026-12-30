@@ -77,6 +77,7 @@ textarea.inp{min-height:70px;resize:vertical}
 .mrow i{font-style:normal;color:#bbb;cursor:pointer;padding:0 4px}
 .cpick{padding:14px 4px;border-bottom:1px solid #f3f3f3;cursor:pointer;display:flex;justify-content:space-between}
 .cpick.on{font-weight:700}
+.cpick .del{color:#e5484d;font-size:13px}
 #tsub{cursor:pointer}
 .mini{border:0;background:none;color:#5865F2;font-size:13px;cursor:pointer;padding:0}
 .center{display:flex;flex-direction:column;align-items:center}
@@ -133,7 +134,7 @@ textarea.inp{min-height:70px;resize:vertical}
       <div class="lab">解锁方式（可以选多个，玩家满足任意一个就能解锁）</div>
       <div id="upMethods"></div>
       <div class="chips" id="upAdd">
-        <span class="chip addc" id="addWb" onclick="addGuild({ id: GUILD_ID, name: GUILD_NAME, role: '' })">＋ 尾巴镇</span>
+        <span id="addComms"></span>
         <span class="chip addc" onclick="$('#upGuildBox').classList.toggle('hide')">＋ 其他社区</span>
         <span class="chip addc" id="addPw" onclick="setPw(true)">＋ 密码</span>
       </div>
@@ -261,10 +262,11 @@ const lockLabel = c => [...(c.guilds || []), ...(c.has_pw ? ['密码'] : [])].jo
 async function loadHome() {
   try {
     HOME = (await api('/api/cards')).cards;
-    renderHome();
+    renderHome(); loadComms();
   } catch (e) { if (e.message !== 'login') $('#homeList').innerHTML = '<div class="empty">加载失败，下拉刷新试试</div>'; }
 }
-let COMM = '';
+let COMM = '', COMMS = [{ id: GUILD_ID, name: GUILD_NAME }];
+async function loadComms() { try { COMMS = (await api('/api/communities')).communities; if (UP) renderMethods(); } catch {} }
 function renderHome() {
   $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
   const list = HOME.map((c, i) => [c, i]).filter(([c]) => !COMM || (COMM === '密码' ? c.has_pw : (c.guilds || []).includes(COMM)));
@@ -275,10 +277,38 @@ function renderHome() {
   }
 }
 function pickComm() {
-  const names = [...new Set(HOME.flatMap(c => c.guilds || []))];
+  const names = [...new Set([...COMMS.map(c => c.name), ...HOME.flatMap(c => c.guilds || [])])];
   if (HOME.some(c => c.has_pw)) names.push('密码');
-  const m = sheet(`<h2>切换社区</h2>${['', ...names].map(n => `<div class="cpick ${n === COMM ? 'on' : ''}" data-n="${esc(n)}"><span>${esc(n || '全部社区')}</span><span></span></div>`).join('')}`);
-  m.querySelectorAll('.cpick').forEach(el => el.onclick = () => { COMM = el.dataset.n; m.remove(); renderHome(); });
+  const m = sheet(`<h2>切换社区</h2>${['', ...names].map(n => {
+      const own = COMMS.find(c => c.name === n && c.mine);
+      return `<div class="cpick ${n === COMM ? 'on' : ''}" data-n="${esc(n)}"><span>${esc(n || '全部社区')}</span>${own ? `<span class="del" data-id="${own.id}">删除</span>` : '<span></span>'}</div>`;
+    }).join('')}
+    <div class="cpick addrow" style="color:#5865F2">＋ 添加社区</div>`);
+  m.querySelectorAll('.cpick[data-n]').forEach(el => el.onclick = e => {
+    if (e.target.classList.contains('del')) return delComm(e.target.dataset.id, m);
+    COMM = el.dataset.n; m.remove(); renderHome();
+  });
+  m.querySelector('.addrow').onclick = () => { m.remove(); addCommSheet(); };
+}
+function addCommSheet() {
+  const m = sheet(`<h2>添加社区</h2>
+    <input class="inp" id="acId" inputmode="numeric" placeholder="服务器 ID" autocomplete="off">
+    <input class="inp" id="acName" maxlength="40" placeholder="社区名字" style="margin-top:8px" autocomplete="off">
+    <div class="hint">服务器 ID：Discord 设置里打开开发者模式，长按服务器图标「复制服务器 ID」</div>
+    <div class="center"><button class="pill dark" id="acGo">添加</button></div>`);
+  m.querySelector('#acGo').onclick = async () => {
+    const id = m.querySelector('#acId').value.trim(), name = m.querySelector('#acName').value.trim();
+    if (!/^\d{15,22}$/.test(id)) return toast('服务器 ID 不对，应该是一串数字');
+    if (!name) return toast('填一下社区名字');
+    try {
+      await api('/api/communities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name }) });
+      await loadComms(); m.remove(); COMM = name; renderHome(); toast('已添加');
+    } catch (e) { if (e.message !== 'login') toast(e.message === 'exists' ? '这个社区已经有了' : '添加失败'); }
+  };
+}
+async function delComm(id, m) {
+  try { await api('/api/communities?id=' + encodeURIComponent(id), { method: 'DELETE' }); await loadComms(); m.remove(); COMM = ''; renderHome(); toast('已删除'); }
+  catch (e) { if (e.message !== 'login') toast('删除失败'); }
 }
 function sheet(html) {
   const m = document.createElement('div'); m.className = 'mask';
@@ -398,7 +428,7 @@ let GUILDS = [], USE_PW = false;
 function renderMethods() {
   $('#upMethods').innerHTML = GUILDS.map((g, i) => `<div class="mrow"><span>${esc(g.name)}<small>${g.role ? '需要身份组' : '社区成员'}</small></span><i onclick="GUILDS.splice(${i},1);renderMethods()">×</i></div>`).join('')
     + (USE_PW ? `<div class="mrow"><span>密码<small>${UP && UP.update && UP.update.has_pw ? '不填新密码就沿用原来的' : '玩家输入你设的密码'}</small></span><i onclick="setPw(false)">×</i></div>` : '');
-  $('#addWb').classList.toggle('hide', GUILDS.some(g => g.id === GUILD_ID));
+  $('#addComms').innerHTML = COMMS.filter(c => !GUILDS.some(g => g.id === c.id)).map(c => `<span class="chip addc" onclick="addGuild({ id: '${c.id}', name: COMMS.find(x => x.id === '${c.id}').name, role: '' })">＋ ${esc(c.name)}</span>`).join('');
   $('#addPw').classList.toggle('hide', USE_PW);
   $('#upPwBox').classList.toggle('hide', !USE_PW);
 }
@@ -409,7 +439,8 @@ function addOther() {
   if (!/^\d{15,22}$/.test(g.id)) return toast('服务器 ID 不对，应该是一串数字');
   if (!g.name) return toast('填一下社区名字');
   if (g.role && !/^\d{15,22}(,\d{15,22})*$/.test(g.role)) return toast('身份组 ID 不对');
-  addGuild(g); $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide');
+  addGuild(g); if (!COMMS.some(c => c.id === g.id)) api('/api/communities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.id, name: g.name }) }).then(loadComms).catch(() => {});
+  $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide');
 }
 function resetUpload() {
   UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
