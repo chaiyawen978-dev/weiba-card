@@ -71,6 +71,13 @@ textarea.inp{min-height:70px;resize:vertical}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{background:#f4f4f6;border-radius:10px;padding:4px 10px;font-size:12px;color:#555}
 .chip i{font-style:normal;color:#bbb;margin-left:6px;cursor:pointer}
+.addc{cursor:pointer;color:#5865F2;background:#eef0ff}
+.mrow{display:flex;align-items:center;justify-content:space-between;background:#f4f4f6;border-radius:12px;padding:11px 14px;margin-top:8px;font-size:14px}
+.mrow small{color:#aaa;margin-left:6px}
+.mrow i{font-style:normal;color:#bbb;cursor:pointer;padding:0 4px}
+.cpick{padding:14px 4px;border-bottom:1px solid #f3f3f3;cursor:pointer;display:flex;justify-content:space-between}
+.cpick.on{font-weight:700}
+#tsub{cursor:pointer}
 .mini{border:0;background:none;color:#5865F2;font-size:13px;cursor:pointer;padding:0}
 .center{display:flex;flex-direction:column;align-items:center}
 /* 底部弹层 */
@@ -111,7 +118,7 @@ textarea.inp{min-height:70px;resize:vertical}
 </div>
 
 <div id="app" class="hide">
-  <div class="top"><h1 id="ttl">首页</h1><small id="tsub"></small></div>
+  <div class="top"><h1 id="ttl">首页</h1><small id="tsub" onclick="if(!$('#p-home').classList.contains('hide'))pickComm()"></small></div>
 
   <div class="page" id="p-home"><div id="homeList"><div class="spin"></div></div></div>
 
@@ -123,15 +130,21 @@ textarea.inp{min-height:70px;resize:vertical}
       <div id="upFor" class="hint hide"></div>
       <div class="lab">一句话简介（选填，会显示在首页）</div>
       <textarea class="inp" id="upIntro" maxlength="200" placeholder="比如：冷淡学长 × 青梅"></textarea>
-      <div class="lab">加锁方式</div>
-      <div class="seg" id="upSeg"><button data-v="role" class="on">尾巴镇</button><button data-v="guild">其他社区</button><button data-v="password">密码</button></div>
+      <div class="lab">解锁方式（可以选多个，玩家满足任意一个就能解锁）</div>
+      <div id="upMethods"></div>
+      <div class="chips" id="upAdd">
+        <span class="chip addc" id="addWb" onclick="addGuild({ id: GUILD_ID, name: GUILD_NAME, role: '' })">＋ 尾巴镇</span>
+        <span class="chip addc" onclick="$('#upGuildBox').classList.toggle('hide')">＋ 其他社区</span>
+        <span class="chip addc" id="addPw" onclick="setPw(true)">＋ 密码</span>
+      </div>
       <div id="upGuildBox" class="hide">
         <input class="inp" id="upGid" inputmode="numeric" placeholder="服务器 ID" style="margin-top:10px" autocomplete="off">
         <input class="inp" id="upGname" maxlength="40" placeholder="社区名字（玩家验证时会看到）" style="margin-top:8px" autocomplete="off">
         <input class="inp" id="upRid" inputmode="numeric" placeholder="身份组 ID（选填，不填就只看是不是成员）" style="margin-top:8px" autocomplete="off">
+        <button class="mini" style="margin-top:10px" onclick="addOther()">添加这个社区</button>
+        <div class="hint">服务器 ID：Discord 开发者模式下长按服务器图标复制</div>
       </div>
       <div id="upPwBox" class="hide"><input class="inp" id="upPw" type="text" placeholder="设置解锁密码（4 位以上）" style="margin-top:10px" autocomplete="off"></div>
-      <div class="hint" id="upHint">玩家打开卡时要用 Discord 验证尾巴镇身份组，通过后才解锁</div>
       <div class="lab">外置世界书（选填）</div>
       <button class="mini" onclick="$('#fWorld').click()">＋ 添加世界书 JSON</button>
       <input type="file" id="fWorld" accept=".json,application/json" multiple class="hide">
@@ -234,7 +247,7 @@ const TITLES = { home: '首页', up: '上传', my: '我的卡', me: '我的' };
 function go(p) {
   for (const k of Object.keys(TITLES)) $('#p-' + k).classList.toggle('hide', k !== p);
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.p === p));
-  $('#ttl').textContent = TITLES[p]; $('#tsub').textContent = p === 'home' ? GUILD_NAME : '';
+  $('#ttl').textContent = TITLES[p]; $('#tsub').textContent = p === 'home' ? (COMM || '全部社区') + ' ▾' : '';
   if (p === 'home') loadHome();
   if (p === 'my') loadMine();
   scrollTo(0, 0);
@@ -244,14 +257,28 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.p)
 // ───────── 首页 ─────────
 let HOME = [];
 const thumbUrl = c => c.thumb || '';
-const lockLabel = t => t === 'password' ? '密码' : '身份组';
+const lockLabel = c => [...(c.guilds || []), ...(c.has_pw ? ['密码'] : [])].join(' / ');
 async function loadHome() {
   try {
     HOME = (await api('/api/cards')).cards;
-    $('#homeList').innerHTML = HOME.length ? `<div class="grid">${HOME.map((c, i) => `
-      <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"></div>
-      <div class="nm">${esc(c.name)}</div></div>`).join('')}</div>` : '<div class="empty">还没有卡，去「上传」发第一张</div>';
+    renderHome();
   } catch (e) { if (e.message !== 'login') $('#homeList').innerHTML = '<div class="empty">加载失败，下拉刷新试试</div>'; }
+}
+let COMM = '';
+function renderHome() {
+  $('#tsub').textContent = (COMM || '全部社区') + ' ▾';
+  const list = HOME.map((c, i) => [c, i]).filter(([c]) => !COMM || (COMM === '密码' ? c.has_pw : (c.guilds || []).includes(COMM)));
+  {
+    $('#homeList').innerHTML = list.length ? `<div class="grid">${list.map(([c, i]) => `
+      <div class="cd" onclick="openCard(HOME[${i}])"><div class="im" style="background-image:url('${esc(thumbUrl(c))}')"></div>
+      <div class="nm">${esc(c.name)}</div></div>`).join('')}</div>` : `<div class="empty">${HOME.length ? '这个社区还没有卡' : '还没有卡，去「上传」发第一张'}</div>`;
+  }
+}
+function pickComm() {
+  const names = [...new Set(HOME.flatMap(c => c.guilds || []))];
+  if (HOME.some(c => c.has_pw)) names.push('密码');
+  const m = sheet(`<h2>切换社区</h2>${['', ...names].map(n => `<div class="cpick ${n === COMM ? 'on' : ''}" data-n="${esc(n)}"><span>${esc(n || '全部社区')}</span><span></span></div>`).join('')}`);
+  m.querySelectorAll('.cpick').forEach(el => el.onclick = () => { COMM = el.dataset.n; m.remove(); renderHome(); });
 }
 function sheet(html) {
   const m = document.createElement('div'); m.className = 'mask';
@@ -263,9 +290,9 @@ function openCard(c) {
   sheet(`<div class="big" style="background-image:url('${esc(thumbUrl(c))}')"></div><h2>${esc(c.name)}</h2>
     ${c.intro ? `<div class="intro">${esc(c.intro)}</div>` : ''}
     <div class="center"><button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡（酒馆用）</button>
-    ${c.lock_type === 'password' ? '<input class="inp" id="ulPw" type="password" placeholder="输入作者给的密码" style="width:220px;margin-top:14px;text-align:center" autocomplete="off">' : ''}
-    <button class="pill ghost" onclick="dlUnlocked('${esc(c.id)}','${esc(c.name)}','${c.lock_type}',this,${c.other_guild && !c.mine ? 1 : 0})">解锁并下载（小手机用）</button></div>
-    ${c.other_guild && c.lock_type !== 'password' ? `<div class="hint" style="text-align:center">这张卡要验证「${esc(c.guild_name)}」社区</div>` : ''}
+    ${c.has_pw ? '<input class="inp" id="ulPw" type="password" placeholder="输入作者给的密码" style="width:220px;margin-top:14px;text-align:center" autocomplete="off">' : ''}
+    <button class="pill ghost" onclick="dlUnlocked('${esc(c.id)}','${esc(c.name)}',${c.has_pw ? 1 : 0},this,${!c.mine && !c.site_ok && c.guilds.length ? 1 : 0})">解锁并下载（小手机用）</button></div>
+    ${c.guilds.length ? `<div class="hint" style="text-align:center">${c.guilds.length > 1 ? '任一社区成员可解锁：' : '验证社区：'}${c.guilds.map(esc).join('、')}${c.has_pw ? '，或输入密码' : ''}</div>` : ''}
     <div class="hint" style="text-align:center">酒馆：导入带锁卡，允许酒馆助手运行卡内脚本，按提示解锁<br>小手机：直接导入解锁版。解锁版带有你账号的隐形水印，请勿外传</div>`);
 }
 
@@ -276,13 +303,13 @@ async function loadMine() {
     MINE = (await api('/api/my')).cards;
     $('#myList').innerHTML = MINE.length ? MINE.map((c, i) => `
       <div class="row" onclick="openMine(MINE[${i}])"><div class="th" style="background-image:url('${esc(c.thumb)}')"></div>
-      <div class="tx"><div class="t1">${esc(c.name)}</div><div class="t2">v${c.version} · ${lockLabel(c.lock_type)} · ${c.claims} 次领取${c.has_shell ? '' : ' · 未完成'}</div></div><div class="ar">›</div></div>`).join('')
+      <div class="tx"><div class="t1">${esc(c.name)}</div><div class="t2">v${c.version} · ${lockLabel(c)} · ${c.claims} 次领取${c.has_shell ? '' : ' · 未完成'}</div></div><div class="ar">›</div></div>`).join('')
       : '<div class="empty">你还没上传过卡</div>';
   } catch (e) { if (e.message !== 'login') $('#myList').innerHTML = '<div class="empty">加载失败</div>'; }
 }
 async function openMine(c) {
   const m = sheet(`<div class="big" style="background-image:url('${esc(c.thumb)}')"></div><h2>${esc(c.name)}</h2>
-    <div class="meta">v${c.version} · ${lockLabel(c.lock_type)}解锁 · 更新于 ${fmtTime(c.updated)}</div>
+    <div class="meta">v${c.version} · ${lockLabel(c)} · 更新于 ${fmtTime(c.updated)}</div>
     <div class="center">
       ${c.has_shell ? `<button class="pill" onclick="dlShell('${esc(c.id)}','${esc(c.name)}',this)">下载带锁卡</button>` : ''}
       <button class="pill ghost" id="mUp">上传新版本</button>
@@ -367,29 +394,33 @@ function placeholderImg(name) {
 
 // ───────── 上传 ─────────
 let UP = null;          // { full, img, pngBytes, worlds: [], update: card|null }
-let LOCK_TYPE = 'role';
-document.querySelectorAll('#upSeg button').forEach(b => b.onclick = () => setLockType(b.dataset.v));
-function setLockType(v) {
-  LOCK_TYPE = v;
-  document.querySelectorAll('#upSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
-  $('#upPwBox').classList.toggle('hide', v !== 'password');
-  $('#upGuildBox').classList.toggle('hide', v !== 'guild');
-  $('#upHint').textContent = v === 'password'
-    ? (UP && UP.update && UP.update.lock_type === 'password' ? '不填就沿用原来的密码。玩家打开卡时输入这个密码解锁' : '玩家打开卡时输入这个密码解锁，密码只有你知道')
-    : v === 'guild' ? '玩家要用 Discord 验证是这个社区的成员（填了身份组就还要有这个身份组）。服务器 ID：Discord 开发者模式下长按服务器图标复制'
-    : '玩家打开卡时要用 Discord 验证尾巴镇身份组，通过后才解锁';
+let GUILDS = [], USE_PW = false;
+function renderMethods() {
+  $('#upMethods').innerHTML = GUILDS.map((g, i) => `<div class="mrow"><span>${esc(g.name)}<small>${g.role ? '需要身份组' : '社区成员'}</small></span><i onclick="GUILDS.splice(${i},1);renderMethods()">×</i></div>`).join('')
+    + (USE_PW ? `<div class="mrow"><span>密码<small>${UP && UP.update && UP.update.has_pw ? '不填新密码就沿用原来的' : '玩家输入你设的密码'}</small></span><i onclick="setPw(false)">×</i></div>` : '');
+  $('#addWb').classList.toggle('hide', GUILDS.some(g => g.id === GUILD_ID));
+  $('#addPw').classList.toggle('hide', USE_PW);
+  $('#upPwBox').classList.toggle('hide', !USE_PW);
+}
+function addGuild(g) { if (!GUILDS.some(x => x.id === g.id)) GUILDS.push(g); renderMethods(); }
+function setPw(v) { USE_PW = v; if (!v) $('#upPw').value = ''; renderMethods(); }
+function addOther() {
+  const g = { id: $('#upGid').value.trim(), name: $('#upGname').value.trim(), role: $('#upRid').value.replace(/\s/g, '') };
+  if (!/^\d{15,22}$/.test(g.id)) return toast('服务器 ID 不对，应该是一串数字');
+  if (!g.name) return toast('填一下社区名字');
+  if (g.role && !/^\d{15,22}(,\d{15,22})*$/.test(g.role)) return toast('身份组 ID 不对');
+  addGuild(g); $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide');
 }
 function resetUpload() {
   UP = null; $('#fCard').value = ''; $('#upForm').classList.add('hide'); $('#upPick').classList.remove('hide');
-  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upFor').classList.add('hide'); setLockType('role');
+  $('#upIntro').value = ''; $('#upPw').value = ''; $('#upWorlds').innerHTML = ''; $('#upGid').value = ''; $('#upGname').value = ''; $('#upRid').value = ''; $('#upGuildBox').classList.add('hide'); $('#upFor').classList.add('hide'); GUILDS = []; USE_PW = false; renderMethods();
 }
 function startUpdate(c) {
   resetUpload(); UP = { update: c, worlds: [] };
   go('up');
   $('#upFor').textContent = `正在给「${c.name}」上传 v${c.version + 1}。选择新版卡文件，玩家会收到更新提示`;
   $('#upFor').classList.remove('hide');
-  $('#upIntro').value = c.intro || ''; setLockType(c.lock_type === 'password' ? 'password' : c.guild_id ? 'guild' : 'role');
-  if (c.guild_id) { $('#upGid').value = c.guild_id; $('#upGname').value = c.guild_name || ''; $('#upRid').value = c.role_id || ''; }
+  $('#upIntro').value = c.intro || ''; GUILDS = (c.guild_list || []).map(g => ({ id: g.id, name: g.name, role: g.role || '' })); USE_PW = !!c.has_pw; renderMethods();
   $('#upPick').querySelector('b').textContent = `选择「${c.name}」的新版卡`;
 }
 $('#fCard').onchange = async e => {
@@ -432,25 +463,24 @@ async function doUpload() {
   const btn = $('#upGo'); btn.disabled = true; btn.textContent = '正在生成…';
   try {
     const pw = $('#upPw').value;
-    if (LOCK_TYPE === 'password' && !(UP.update && UP.update.lock_type === 'password') && pw.length < 4) throw new Error('密码至少 4 位');
-    if (LOCK_TYPE === 'password' && pw && pw.length < 4) throw new Error('密码至少 4 位');
-    const G = LOCK_TYPE === 'guild' ? { id: $('#upGid').value.trim(), name: $('#upGname').value.trim(), role: $('#upRid').value.replace(/\s/g, '') } : { id: GUILD_ID, name: GUILD_NAME, role: '' };
-    if (LOCK_TYPE === 'guild' && !/^\d{15,22}$/.test(G.id)) throw new Error('服务器 ID 不对，应该是一串数字');
-    if (LOCK_TYPE === 'guild' && !G.name) throw new Error('填一下社区名字');
-    if (LOCK_TYPE === 'guild' && G.role && !/^\d{15,22}(,\d{15,22})*$/.test(G.role)) throw new Error('身份组 ID 不对');
+    if (!GUILDS.length && !USE_PW) throw new Error('至少选一种解锁方式');
+    if (USE_PW && !(UP.update && UP.update.has_pw) && pw.length < 4) throw new Error('密码至少 4 位');
+    if (USE_PW && pw && pw.length < 4) throw new Error('密码至少 4 位');
+    const LT = GUILDS.length ? (USE_PW ? 'multi' : 'role') : 'password';
+    const GN = GUILDS.map(g => g.name).join('」或「');
     if (!LOCK_SRC) LOCK_SRC = await (await fetch('lock.js', { cache: 'no-store' })).text();
     const full = JSON.parse(JSON.stringify(UP.full));
     const ext = { ...(full.extensions || {}) }; delete ext.world; full.extensions = ext;
     const id = UP.update ? UP.update.id : newId();
     const version = UP.update ? UP.update.version + 1 : 1;
     // 1. 内容上传到服务器
-    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), lock_type: LOCK_TYPE, password: LOCK_TYPE === 'password' ? pw : '', guild_id: G.id, guild_name: G.name, role_id: G.role, thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
+    const body = JSON.stringify({ id, version, name: full.name || '', intro: $('#upIntro').value.trim(), guilds: GUILDS, use_password: USE_PW, password: USE_PW ? pw : '', thumb: thumbOf(UP.img), content: { data: full, worlds: UP.worlds } });
     if (body.length > 5.4 * 1024 * 1024) throw new Error('卡太大了（超过 5MB），先删掉一些内容再试');
     await api('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     // 2. 本地生成壳卡
-    const LOCK_TEXT = LOCK_TYPE === 'password'
-      ? `这张卡需要输入作者给的密码后才能使用。\n酒馆：打开这张卡时允许酒馆助手运行卡内脚本，按提示输入密码。\n小手机：打开卡锁验证后下载解锁版 ${location.origin}${location.pathname}?card=${id}`
-      : `这张卡需要验证「${G.name}」${LOCK_TYPE === 'guild' && !G.role ? '社区成员' : '身份组'}后才能使用。\n酒馆：打开这张卡时允许酒馆助手运行卡内脚本，按提示验证。\n小手机：打开卡锁验证后下载解锁版 ${location.origin}${location.pathname}?card=${id}`;
+    const link = `${location.origin}${location.pathname}?card=${id}`;
+    const how = LT === 'password' ? '输入作者给的密码' : LT === 'multi' ? `验证「${GN}」任一社区成员身份，或输入作者给的密码` : `验证「${GN}」${GUILDS.length > 1 ? '任一' : ''}社区成员身份`;
+    const LOCK_TEXT = `这张卡需要${how}后才能使用。\n酒馆：打开这张卡时允许酒馆助手运行卡内脚本，按提示解锁。\n小手机：打开卡锁验证后下载解锁版 ${link}`;
     const lockScript = { type: 'script', enabled: true, name: 'DC 卡锁 · 社区验证', id: crypto.randomUUID(), content: LOCK_SRC,
       info: '这张卡的完整内容需要解锁后才会出现。只需一次。', button: { enabled: false, buttons: [] }, data: {}, export_with: { data: false, button: false }, dc_card_lock: true };
     const shellData = {
@@ -458,7 +488,7 @@ async function doUpload() {
       creator_notes: full.creator_notes || '', system_prompt: '', post_history_instructions: '', alternate_greetings: [],
       tags: Array.isArray(full.tags) ? full.tags : [], creator: full.creator || '', character_version: full.character_version || String(version),
       extensions: {
-        dc_lock: { card_id: id, version, server: API, guild_id: G.id, guild_name: G.name, name: full.name || '', shell: true, lock_type: LOCK_TYPE === 'password' ? 'password' : 'role' },
+        dc_lock: { card_id: id, version, server: API, guild_id: GUILDS[0] ? GUILDS[0].id : '', guild_name: GUILDS.map(g => g.name).join('」或「'), guilds: GUILDS.map(g => ({ id: g.id, name: g.name })), name: full.name || '', shell: true, lock_type: LT },
         tavern_helper: { scripts: [lockScript], variables: {} },
       },
     };
@@ -503,11 +533,12 @@ function toBookEntries(world, start) {
     position: e.position === 0 ? 'before_char' : 'after_char', extensions: { position: e.position ?? 1, depth: e.depth ?? 4, probability: e.probability ?? 100, useProbability: e.useProbability ?? true },
   }));
 }
-async function dlUnlocked(id, name, lockType, btn, needGuild) {
-  const pw = lockType === 'password' ? ($('#ulPw') || {}).value || '' : '';
-  if (lockType === 'password' && !pw) return toast('先输入密码');
+async function dlUnlocked(id, name, hasPw, btn, needGuild) {
+  const pw = hasPw ? ($('#ulPw') || {}).value || '' : '';
   const proof = sessionStorage.getItem('gv_' + id) || '';
-  if (needGuild && lockType !== 'password' && !proof) { location.href = `${API}/site/login?card=${encodeURIComponent(id)}`; return; }
+  const c0 = HOME.find(x => x.id === id) || MINE.find(x => x.id === id) || { guilds: [] };
+  if (!pw && !c0.mine && !c0.guilds.length) return toast('先输入密码');
+  if (!pw && needGuild && !proof) { location.href = `${API}/site/login?card=${encodeURIComponent(id)}`; return; }
   btn.disabled = true; const t0 = btn.textContent; btn.textContent = '正在解锁…';
   try {
     const j = await api('/api/unlocked', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, password: pw, proof }) });
@@ -528,7 +559,7 @@ async function dlUnlocked(id, name, lockType, btn, needGuild) {
     a.download = `${String(name || 'card').replace(/[\\/:*?"<>|]/g, '')}.png`; document.body.appendChild(a); a.click(); a.remove();
     toast('已下载，导入小手机就能用');
   } catch (e) {
-    const m = { wrong_password: '密码不对', too_many: '试太多次了，10 分钟后再来', not_found: '这张卡不在了', need_guild: '验证过期了，再点一次' };
+    const m = { wrong_password: '密码不对', too_many: '试太多次了，10 分钟后再来', not_found: '这张卡不在了', need_guild: '验证过期了，再点一次', need_password: '先输入密码' };
     if (e.message === 'need_guild') sessionStorage.removeItem('gv_' + id);
     if (e.message !== 'login') toast(m[e.message] || e.message || '失败了', 3000);
   } finally { btn.disabled = false; btn.textContent = t0; }
