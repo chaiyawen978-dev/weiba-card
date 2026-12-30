@@ -180,6 +180,7 @@ textarea.inp{min-height:70px;resize:vertical}
     <div class="item" onclick="showTrace()"><span>查二传：这张卡是谁流出的</span><span>›</span></div>
     <input type="file" id="fTrace" accept=".png,.json,image/png,application/json" class="hide">
     <div class="item" onclick="showBlocks()"><span>黑名单</span><span>›</span></div>
+    <div class="item" onclick="showEvidence()"><span>二传证据</span><span>›</span></div>
     <div class="item" onclick="showBackup()"><span>原卡备份</span><span>›</span></div>
     <div class="item" onclick="showLog()"><span>更新日志</span><span id="logV" style="color:#aaa;font-size:13px">›</span></div>
     <div class="item" onclick="showHelp()"><span>使用说明</span><span>›</span></div>
@@ -836,9 +837,11 @@ $('#fTrace').onchange = async e => {
     else text = new TextDecoder().decode(b);
     const j = await api('/api/trace', { method: 'POST', body: text });
     const mine = j.hits.filter(h => !h.other);
+    let evNote = '';
+    if (mine.length) { try { await api(`/api/evidence?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: b }); evNote = '<div class="hint" style="text-align:center;margin-top:12px">已保存为证据，可在「我的 → 二传证据」查看</div>'; } catch { } }
     const host = out(`<h2>查二传结果</h2>${!j.found ? '<div class="intro">这个文件里没有找到水印。可能是带锁的原卡、别人的卡，或者水印被删掉了。</div>'
       : !mine.length ? '<div class="intro">找到了水印，但不是你的卡，只有作者本人能查。</div>'
-      : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card_name || h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>${/^\d{15,22}$/.test(h.user_id || '') && !(ME && ME.id === h.user_id) ? `<div class="center" style="margin-top:10px"><button class="pill ghost tblk" style="color:#e5484d" data-id="${esc(h.user_id)}" data-name="${esc(h.nick || h.name || '')}">拉黑这个人</button></div>` : ''}`).join('<div style="height:14px"></div>')}`);
+      : mine.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : h.type === 'password' ? '密码解锁' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>卡</span><span>${esc(h.card_name || h.card)} v${h.version}</span></div><div class="kv"><span>${h.type === 'download' ? '下载时间' : '领取时间'}</span><span>${fmtTime(h.at)}</span></div>${/^\d{15,22}$/.test(h.user_id || '') && !(ME && ME.id === h.user_id) ? `<div class="center" style="margin-top:10px"><button class="pill ghost tblk" style="color:#e5484d" data-id="${esc(h.user_id)}" data-name="${esc(h.nick || h.name || '')}">拉黑这个人</button></div>` : ''}`).join('<div style="height:14px"></div>')}${evNote}`);
     host.querySelectorAll('.tblk').forEach(el => el.onclick = async () => {
       if (!confirm(`拉黑「${el.dataset.name || el.dataset.id}」？\n他将不能再解锁你的任何卡，已解锁的打开时也会失效。`)) return;
       try { await api('/api/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: el.dataset.id, name: el.dataset.name }) }); el.textContent = '已拉黑'; el.disabled = true; toast('已拉黑'); } catch { toast('操作失败'); }
@@ -863,6 +866,37 @@ async function showBlocks() {
     catch (e) { toast(e.message === 'self' ? '不能拉黑自己' : '操作失败'); }
   };
   try { draw((await api('/api/blocks')).blocks); } catch { m.querySelector('#bList').innerHTML = '<div class="hint">加载失败</div>'; }
+}
+// 二传证据：查到流出的卡时保存的原文件和记录（网站查二传、QQ 机器人都会存）
+const EV_TYPE = { download: '下载带锁卡', file: '网页解锁版', password: '密码解锁', role: '酒馆验证解锁' };
+function showEvidence() {
+  const m = subpage('二传证据', `<div class="hint" style="text-align:center">在网站或 QQ 机器人查到你的卡流出时，会自动把原文件、领取人和查到的时间存在这里</div><div id="evList"><div class="spin"></div></div>`);
+  const box = m.querySelector('#evList');
+  const draw = items => {
+    box.innerHTML = items.length ? items.map((e, i) => `<div class="cl"><div class="ch"><span class="cv" style="font-size:15px">${esc((e.hits[0] || {}).card_name || '卡')}</span><span class="cd">${fmtTime(e.at)}</span></div>
+      ${e.hits.map(h => `<div class="kv"><span>${h.type === 'download' ? '下载人' : '领取人'}</span><span>${esc(h.nick || h.name || '未知')}${h.username ? ` @${esc(h.username)}` : ''}</span></div>${h.user_id ? `<div class="kv"><span>Discord ID</span><span>${esc(h.user_id)}</span></div>` : ''}<div class="kv"><span>方式</span><span>${EV_TYPE[h.type] || EV_TYPE.role} · v${h.version}</span></div><div class="kv"><span>领取时间</span><span>${fmtTime(h.claim_at)}</span></div>`).join('')}
+      <div class="kv"><span>发现于</span><span>${esc(e.where)}${(e.seen || []).length ? `（之后又出现 ${e.seen.length} 次）` : ''}</span></div>
+      <div class="kv"><span>文件</span><span>${esc(e.filename || '未命名')} · ${(e.size / 1048576).toFixed(1)} MB</span></div>
+      <div class="kv"><span>文件指纹</span><span style="font-size:11px;word-break:break-all">${esc(e.sha256)}</span></div>
+      <div class="center" style="gap:8px;display:flex;flex-wrap:wrap;justify-content:center;margin-top:10px">
+        ${e.has_file ? `<button class="mini" data-dl="${i}">下载原文件</button>` : ''}
+        ${e.hits.some(h => /^\d{15,22}$/.test(h.user_id || '')) ? `<button class="mini" data-blk="${i}" style="color:#e5484d">拉黑</button>` : ''}
+        <button class="mini" data-del="${i}" style="color:#999">删除</button></div></div>`).join('') : '<div class="empty">还没有证据</div>';
+    box.querySelectorAll('[data-dl]').forEach(el => el.onclick = async () => {
+      const e = items[+el.dataset.dl]; el.disabled = true;
+      try { const r = await fetch(`${API}/api/evidence/file?id=${encodeURIComponent(e.id)}`, { headers: auth() }); if (!r.ok) throw 0; saveBlob(await r.blob(), e.filename || 'evidence'); } catch { toast('下载失败'); } finally { el.disabled = false; }
+    });
+    box.querySelectorAll('[data-blk]').forEach(el => el.onclick = async () => {
+      const h = items[+el.dataset.blk].hits.find(x => /^\d{15,22}$/.test(x.user_id || ''));
+      if (!confirm(`拉黑「${h.nick || h.name || h.user_id}」？`)) return;
+      try { await api('/api/blocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: h.user_id, name: h.nick || h.name || '' }) }); el.textContent = '已拉黑'; el.disabled = true; toast('已拉黑'); } catch { toast('操作失败'); }
+    });
+    box.querySelectorAll('[data-del]').forEach(el => el.onclick = async () => {
+      if (!confirm('删除这条证据？删除后原文件也会一起删掉。')) return;
+      try { await api(`/api/evidence?id=${encodeURIComponent(items[+el.dataset.del].id)}`, { method: 'DELETE' }); items.splice(+el.dataset.del, 1); draw(items); toast('已删除'); } catch { toast('操作失败'); }
+    });
+  };
+  api('/api/evidence').then(j => draw(j.items || [])).catch(() => { box.innerHTML = '<div class="empty">加载失败</div>'; });
 }
 // 定时发布
 const toLocalInput = t => { if (!t) return ''; const d = new Date(t); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -925,6 +959,7 @@ function showBackup() {
 }
 // 更新日志（新的在前）
 const CHANGELOG = [
+  { v: '3.0', d: '2026-12-30', t: '二传证据', items: ['查到你的卡流出时，自动保存证据：原文件、文件指纹、领取人、领取方式和时间、在哪里发现的', '网站查二传和 QQ 机器人查到的都会存', '「我的 → 二传证据」里能下载原文件、直接拉黑、删除', '同一个文件再次出现会记下次数，不会重复存', 'QQ 群里长按卡文件点「回复」再 @机器人，就能查这条消息里的卡'] },
   { v: '2.9', d: '2026-12-30', t: 'QQ 查二传机器人', items: ['新增 QQ 机器人「卡锁查二传」，可以加进作者自己的群', '群里或私聊发角色卡文件，机器人自动查出是谁领取后流出的', '只对作者自己的卡显示领取人，别人的卡不会泄露信息', '没有水印的普通文件机器人不会打扰'] },
   { v: '2.8', d: '2026-12-30', t: '定时发布', items: ['上传或编辑时可以设定发布时间', '到时间前卡不会出现在别人的首页，别人也不能下载、验证或输密码解锁', '你自己能在首页和「我的卡」看到它，会标出几月几日几点发布', '到时间自动公开，不用再操作'] },
   { v: '2.7', d: '2026-12-30', t: '原卡备份', items: ['「我的」里新增「原卡备份」', '每张卡都能下载原始版本：没有锁、没有水印，能直接导入酒馆', '外置世界书会和卡一起打包', '一键把所有卡打包成一个压缩包下载，防止本地文件丢失'] },
